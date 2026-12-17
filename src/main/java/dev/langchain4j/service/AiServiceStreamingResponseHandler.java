@@ -13,6 +13,7 @@ import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.model.chat.request.ChatRequest;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.tool.ToolExecution;
 import dev.langchain4j.service.tool.ToolExecutor;
@@ -133,8 +134,11 @@ class AiServiceStreamingResponseHandler implements StreamingChatResponseHandler 
 
     @Override
     public void onCompleteResponse(ChatResponse completeResponse) {
+        if (completeResponse == null || completeResponse.aiMessage() == null) {
+            onError(new IncompleteStreamException(false));
+            return;
+        }
         AiMessage aiMessage = completeResponse.aiMessage();
-        addToMemory(aiMessage);
 
         TokenUsage cumulativeUsage = TokenUsage.sum(tokenUsage, completeResponse.metadata().tokenUsage());
         int completedToolRounds = toolRounds + (aiMessage.hasToolExecutionRequests() ? 1 : 0);
@@ -147,6 +151,14 @@ class AiServiceStreamingResponseHandler implements StreamingChatResponseHandler 
             }
         }
 
+        // Never store an incomplete answer in memory or run a truncated tool call.
+        boolean truncated = completeResponse.finishReason() == FinishReason.LENGTH;
+        if (truncated || (!aiMessage.hasToolExecutionRequests()
+                && (aiMessage.text() == null || aiMessage.text().isBlank()))) {
+            onError(usageError != null ? usageError : new IncompleteStreamException(truncated));
+            return;
+        }
+        addToMemory(aiMessage);
         if (aiMessage.hasToolExecutionRequests()) {
             for (ToolExecutionRequest toolExecutionRequest : aiMessage.toolExecutionRequests()) {
                 String toolName = toolExecutionRequest.name();

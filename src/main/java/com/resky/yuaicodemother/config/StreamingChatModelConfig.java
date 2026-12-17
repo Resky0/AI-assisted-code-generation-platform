@@ -8,6 +8,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Scope;
 
+import java.time.Duration;
+
 @Configuration
 @ConfigurationProperties(prefix = "langchain4j.open-ai.streaming-chat-model")
 @Data
@@ -21,6 +23,8 @@ public class StreamingChatModelConfig {
 
     private Integer maxTokens;
 
+    private Duration timeout = Duration.ofSeconds(60);
+
     private Double temperature;
 
     private boolean logRequests;
@@ -31,6 +35,8 @@ public class StreamingChatModelConfig {
     @Scope("prototype")
     public StreamingChatModel streamingChatModelPrototype() {
         return OpenAiStreamingChatModel.builder()
+                .httpClientBuilder(FlashModelHttpClient.forModel(baseUrl, modelName))
+                .timeout(timeout)
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
                 .modelName(modelName)

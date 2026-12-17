@@ -175,10 +175,7 @@ public class AiCodeGeneratorFacade {
                 .maxTotalTokens(reservation == null ? Long.MAX_VALUE : reservation.getMaxTokens())
                 .maxToolRounds(reservation == null ? Integer.MAX_VALUE : reservation.getMaxToolRounds())
                 .maxDuration(costControlProperties.getMaxExecutionTime())
-                .onCompleteResponse(response -> {
-                    if (reservation != null) aiCostControlService.complete(reservation);
-                    sink.complete();
-                })
+                .onCompleteResponse(response -> sink.complete())
                 .onError(error -> {
                     if (reservation != null && (error instanceof AiBudgetExceededException
                             || error instanceof TokenStreamLimitException)) {
@@ -187,9 +184,6 @@ public class AiCodeGeneratorFacade {
                         sink.next("\n\n任务已达到本次额度上限，已停止继续生成。");
                         sink.complete();
                     } else {
-                        if (reservation != null) {
-                            aiCostControlService.fail(reservation, error, AiUsageStatusEnum.FAILED);
-                        }
                         sink.error(error);
                     }
                 })
@@ -224,8 +218,13 @@ public class AiCodeGeneratorFacade {
                         File savedDir = CodeFileSaverExecutor.executeSaver(parsedResult, codeGenType, appId);
                         log.info("保存成功，路径为：" + savedDir.getAbsolutePath());
                     } catch (Exception e) {
-                        log.error("保存失败：{}", e.getMessage());
+                        log.error("代码保存失败，appId={}", appId, e);
+                        throw new BusinessException(ErrorCode.OPERATION_ERROR, "生成结果保存失败，请重试");
                     }
+                    if (reservation != null) aiCostControlService.complete(reservation);
+                })
+                .doOnError(error -> {
+                    if (reservation != null) aiCostControlService.fail(reservation, error, AiUsageStatusEnum.FAILED);
                 });
     }
 }

@@ -20,6 +20,8 @@ import com.resky.yuaicodemother.model.vo.AppVO;
 import com.resky.yuaicodemother.ratelimiter.annotation.RateLimit;
 import com.resky.yuaicodemother.ratelimiter.enums.RateLimitType;
 import com.resky.yuaicodemother.service.ProjectDownloadService;
+import dev.langchain4j.service.IncompleteStreamException;
+import lombok.extern.slf4j.Slf4j;
 import com.resky.yuaicodemother.service.UserService;
 import com.resky.yuaicodemother.utils.ClientIpUtils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,6 +47,7 @@ import java.util.Map;
  *
  * @author resky
  */
+@Slf4j
 @RestController
 @RequestMapping("/app")
 public class AppController {
@@ -102,6 +105,14 @@ public class AppController {
                     .data(jsonData)
                     .build();
 
+        }).onErrorResume(error -> {
+            // SSE 可能已经写过正文，此时不能再由全局处理器改写 HTTP 响应。
+            log.error("应用生成中断，appId={}", appId, error);
+            String reason = error instanceof IncompleteStreamException || error instanceof BusinessException
+                    ? error.getMessage() : "生成中断，请稍后重试。";
+            String data = JSONUtil.toJsonStr(Map.of("error", true,
+                    "code", ErrorCode.OPERATION_ERROR.getCode(), "message", reason));
+            return Mono.just(ServerSentEvent.<String>builder().event("business-error").data(data).build());
         }).concatWith(Mono.just(
                 // 发送结束事件
                 ServerSentEvent.<String>builder()

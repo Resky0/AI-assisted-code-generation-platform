@@ -144,7 +144,11 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
             return streamHandlerExecutor.doExecute(codeStream, chatHistoryService, appId, loginUser, codeGenTypeEnum)
                     .doOnComplete(() -> updateGenerationStatus(appId, reservation.isBudgetExceeded()
                             ? AppGenerationStatusEnum.FAILED : AppGenerationStatusEnum.READY))
-                    .doOnError(error -> updateGenerationStatus(appId, AppGenerationStatusEnum.FAILED));
+                    .doOnError(error -> updateGenerationStatus(appId, AppGenerationStatusEnum.FAILED))
+                    .doOnCancel(() -> {
+                        aiCostControlService.fail(reservation, null, AiUsageStatusEnum.CANCELLED);
+                        updateGenerationStatus(appId, AppGenerationStatusEnum.FAILED);
+                    });
         } catch (RuntimeException error) {
             aiCostControlService.fail(reservation, error, AiUsageStatusEnum.FAILED);
             updateGenerationStatus(appId, AppGenerationStatusEnum.FAILED);

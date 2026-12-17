@@ -34,6 +34,7 @@ public class RoutingAiModelConfig {
     @Scope("prototype")
     public ChatModel routingChatModelPrototype() {
         return OpenAiChatModel.builder()
+                .httpClientBuilder(FlashModelHttpClient.forModel(baseUrl, modelName))
                 .apiKey(apiKey)
                 .modelName(modelName)
                 .baseUrl(baseUrl)
@@ -51,6 +52,7 @@ public class RoutingAiModelConfig {
     @Scope("prototype")
     public ChatModel appNameChatModelPrototype() {
         return OpenAiChatModel.builder()
+                .httpClientBuilder(FlashModelHttpClient.forModel(baseUrl, modelName))
                 .apiKey(apiKey)
                 .modelName(modelName)
                 .baseUrl(baseUrl)

@@ -216,15 +216,12 @@ public class OpenAiStreamingResponseBuilder {
                     .build();
         }
 
-        if (!isNullOrBlank(text)) {
-            AiMessage aiMessage = AiMessage.from(text);
-            return ChatResponse.builder()
-                    .aiMessage(aiMessage)
-                    .metadata(chatResponseMetadata)
-                    .build();
-        }
-
-        return null;
+        // A reasoning-only stream can have usage and a finish reason but no visible text.
+        // Keep its metadata so the service can account for the round before rejecting it.
+        return ChatResponse.builder()
+                .aiMessage(AiMessage.from(text))
+                .metadata(chatResponseMetadata)
+                .build();
     }
 
     private static class ToolExecutionRequestBuilder {

@@ -1,0 +1,75 @@
+# 本文件只给容器使用。Compose 注入变量，固定服务名来自 compose.yaml。
+spring:
+  mvc:
+    async:
+      # 给流式生成预留时间，避免容器默认的异步请求超时截断长响应。
+      request-timeout: 12m
+  application:
+    name: yu-ai-code-mother
+  datasource:
+    url: jdbc:mysql://mysql:3306/yu_ai_code_mother?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&sslMode=DISABLED
+    username: app
+    password: ${MYSQL_PASSWORD}
+  data:
+    redis:
+      host: redis
+      port: 6379
+      database: 0
+      username: default
+      password: ${REDIS_PASSWORD}
+      ttl: 3600
+  session:
+    store-type: redis
+    timeout: 30d
+
+server:
+  port: 8123
+  servlet:
+    context-path: /api
+    session:
+      cookie:
+        max-age: 30d
+
+# 与前端 .env.production 中的 /dist 对应。PUBLIC_ORIGIN 末尾不要加 /。
+code:
+  deploy-host: ${PUBLIC_ORIGIN}/dist
+
+# 四类调用共用一个兼容 OpenAI 的入口，推理模型可单独指定。
+langchain4j:
+  open-ai:
+    chat-model:
+      base-url: ${AI_BASE_URL}
+      api-key: ${AI_API_KEY}
+      model-name: ${AI_MODEL}
+      max-tokens: 8192
+      timeout: 1200s
+    streaming-chat-model:
+      base-url: ${AI_BASE_URL}
+      api-key: ${AI_API_KEY}
+      model-name: ${AI_MODEL}
+      max-tokens: 8192
+      timeout: 1200s
+    reasoning-streaming-chat-model:
+      base-url: ${AI_BASE_URL}
+      api-key: ${AI_API_KEY}
+      model-name: ${AI_REASONING_MODEL}
+      max-tokens: 8192
+      temperature: 0.1
+    routing-chat-model:
+      base-url: ${AI_BASE_URL}
+      api-key: ${AI_API_KEY}
+      model-name: ${AI_MODEL}
+      max-tokens: 128
+
+cos:
+  client:
+    host: ${COS_HOST}
+    bucket: ${COS_BUCKET}
+    region: ${COS_REGION}
+    secretId: ${COS_SECRET_ID}
+    secretKey: ${COS_SECRET_KEY}
+pexels:
+  api-key: ${PEXELS_API_KEY}
+dashscope:
+  api-key: ${DASHSCOPE_API_KEY}
+  image-model: wan2.7-image

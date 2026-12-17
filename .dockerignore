@@ -1,0 +1,12 @@
+# 白名单可避免发送本地配置、备份、历史 JAR、用户项目和前端依赖。
+**
+!pom.xml
+!src/
+!src/main/
+!src/main/java/
+!src/main/java/**
+!src/main/resources/
+!src/main/resources/mapper/
+!src/main/resources/mapper/**
+!src/main/resources/prompt/
+!src/main/resources/prompt/**
