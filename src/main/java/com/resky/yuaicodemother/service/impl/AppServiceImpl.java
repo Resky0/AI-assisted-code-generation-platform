@@ -218,6 +218,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     @Value("${code.deploy-host:http://localhost}")
     private String deployHost;
 
+    @Value("${code.screenshot-host:}")
+    private String screenshotHost;
+
     /**
      * 部署应用
      *
@@ -278,12 +281,15 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         updateApp.setDeployedTime(LocalDateTime.now());
         boolean updateResult = updateById(updateApp);
         ThrowUtils.throwIf(!updateResult, ErrorCode.OPERATION_ERROR, "更新应用部署信息失败");
-        // 10. 构建应用访问 URL
-        String appDeployUrl = String.format("%s/%s/", deployHost, deployKey);
-        // 11. 异步生成截图并更新应用封面
-        generateAppScreenshotAsync(appId, appDeployUrl);
-        return appDeployUrl;
+        return startCoverCapture(appId, deployKey);
+    }
 
+    // 浏览器使用公开地址，容器内的 Chrome 通过内部 Nginx 访问同一份发布文件。
+    String startCoverCapture(Long appId, String deployKey) {
+        String path = "/" + deployKey + "/";
+        String captureBase = StrUtil.blankToDefault(screenshotHost, deployHost);
+        generateAppScreenshotAsync(appId, StrUtil.removeSuffix(captureBase, "/") + path);
+        return StrUtil.removeSuffix(deployHost, "/") + path;
     }
 
     /**

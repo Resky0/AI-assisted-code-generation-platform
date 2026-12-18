@@ -33,6 +33,8 @@ server:
 # 与前端 .env.production 中的 /dist 对应。PUBLIC_ORIGIN 末尾不要加 /。
 code:
   deploy-host: ${PUBLIC_ORIGIN}/dist
+  # 通过 Compose 服务名访问 Nginx 的容器端口，不依赖宿主机映射端口。
+  screenshot-host: http://frontend/dist
 
 # 四类调用共用一个兼容 OpenAI 的入口，推理模型可单独指定。
 langchain4j:
