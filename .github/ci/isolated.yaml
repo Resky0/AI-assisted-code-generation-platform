@@ -1,0 +1,18 @@
+# A disposable, egress-isolated network. Do not use with existing business volumes.
+networks:
+  default:
+    internal: true
+services:
+  frontend:
+    ports: !reset []
+  backend:
+    environment:
+      PUBLIC_ORIGIN: http://unreachable.invalid
+      COS_SECRET_ID: mock
+      COS_SECRET_KEY: mock
+      COS_HOST: http://unreachable.invalid
+      COS_BUCKET: mock
+      AI_API_KEY: mock
+      AI_BASE_URL: https://dashscope.aliyuncs.com/compatible-mode/v1
+      PEXELS_API_KEY: mock
+      DASHSCOPE_API_KEY: mock
