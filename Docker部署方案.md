@@ -211,7 +211,7 @@ System.getProperty("user.dir")
 2. 创建代码要求的驱动目录。
 3. 将系统安装的驱动链接到程序查找的位置。下方示例假设驱动位于 `/usr/bin/chromedriver`，构建时以实际安装路径为准。
 4. 安装中文字体，确保应用用户可以执行驱动并写入截图目录。
-5. 验证容器能够解析、访问发布域名，检查实际截图和 COS 上传结果。
+5. 验证后端容器能够通过服务名访问 Nginx 发布目录，检查实际截图和 COS 上传结果。
 
 ```text
 /app/src/main/resources/chromedriver-linux64/chromedriver
@@ -450,13 +450,13 @@ frontend → backend:8123
 
 ### 8.2 发布地址和外部依赖
 
-后端根据 `code.deploy-host` 拼接应用访问地址，并用该地址生成截图。假设域名为 `aicode.example.com`，建议使用以下完整地址，末尾不带斜杠。
+后端根据 `code.deploy-host` 拼接用户访问的应用地址。假设域名为 `aicode.example.com`，建议使用以下完整地址，末尾不带斜杠。
 
 ```text
 https://aicode.example.com/dist
 ```
 
-后端拼接后的链接示例为 `https://aicode.example.com/dist/ABC123/`。浏览器与后端容器都需要能够访问这个地址。检查域名解析、证书和网关转发，避免用户可以打开网页，但后端无法生成封面。
+浏览器收到的链接示例为 `https://aicode.example.com/dist/ABC123/`。Docker 环境单独配置 `code.screenshot-host=http://frontend/dist`，让后端容器中的 Chrome 访问 `http://frontend/dist/ABC123/`。没有单独设置截图地址时沿用 `code.deploy-host`。
 
 部署时还应检查模型服务、腾讯云 COS、DashScope、Pexels 和 npm 仓库的网络连通性及授权。生产环境建议检查模型请求、响应日志是否会记录用户输入或生成内容。
 
