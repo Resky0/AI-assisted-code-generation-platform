@@ -1,9 +1,11 @@
 name: CI
 
 on:
-  push:
-    branches: [master, main, dev, codex/online-deployment-optimization, 'feat/**', 'fix/**', 'chore/**', 'ci/**']
   pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [dev]
   workflow_dispatch:
 
 permissions:
@@ -14,7 +16,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  policy:
+    name: Branch policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check pull request direction
+        if: github.event_name == 'pull_request'
+        env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          case "$GITHUB_BASE_REF" in
+            main)
+              if [[ "$SOURCE_REPO" != "$GITHUB_REPOSITORY" || "$GITHUB_HEAD_REF" != dev ]]; then
+                echo '::error::Release PRs must come from dev in this repository.'
+                exit 1
+              fi
+              ;;
+            dev)
+              case "$GITHUB_HEAD_REF" in
+                feat/?*|fix/?*|chore/?*|ci/?*) ;;
+                *) echo '::error::Use a feat/, fix/, chore/ or ci/ task branch for dev.'; exit 1 ;;
+              esac
+              ;;
+          esac
+      - name: Confirm integration or manual run
+        if: github.event_name != 'pull_request'
+        run: echo "Validating $GITHUB_REF"
+
   backend:
+    needs: policy
     name: Java 21 / Unit tests and package
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -36,6 +67,7 @@ jobs:
           test -s target/*.jar
 
   frontend:
+    needs: policy
     name: Node 22 / Type check and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
