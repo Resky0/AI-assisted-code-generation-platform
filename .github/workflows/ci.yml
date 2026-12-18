@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: Branch policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check pull request direction
+        if: github.event_name == 'pull_request'
+        env:
+          SOURCE_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          case "$GITHUB_BASE_REF" in
+            main)
+              if [[ "$SOURCE_REPO" != "$GITHUB_REPOSITORY" || "$GITHUB_HEAD_REF" != dev ]]; then
+                echo '::error::Release PRs must come from dev in this repository.'
+                exit 1
+              fi
+              ;;
+            dev)
+              case "$GITHUB_HEAD_REF" in
+                feat/?*|fix/?*|chore/?*|ci/?*) ;;
+                *) echo '::error::Use a feat/, fix/, chore/ or ci/ task branch for dev.'; exit 1 ;;
+              esac
+              ;;
+          esac
+      - name: Confirm integration or manual run
+        if: github.event_name != 'pull_request'
+        run: echo "Validating $GITHUB_REF"
+
+  backend:
+    needs: policy
+    name: Java 21 / Unit tests and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # Other suites use live AI, storage or database services.
+      - name: Run isolated tests and package the application
+        run: |
+          mvn -B -ntp -DfailIfNoTests=true \
+            -Dtest=AiCostControlServiceImplTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest \
+            clean package
+          test -s target/*.jar
+
+  frontend:
+    needs: policy
+    name: Node 22 / Type check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: yu-ai-code-mother-frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: yu-ai-code-mother-frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # The build script runs vue-tsc and Vite in parallel.
+      - run: npm run build
+      - run: test -s dist/index.html
+
+  images:
+    name: Docker / ${{ matrix.service }}
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            context: .
+          - service: frontend
+            context: ./yu-ai-code-mother-frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and inspect local image
+        env:
+          DOCKER_BUILDKIT: '1'
+          IMAGE: codegen-${{ matrix.service }}:${{ github.sha }}
+          CONTEXT: ${{ matrix.context }}
+        run: |
+          docker build --tag "$IMAGE" "$CONTEXT"
+          docker image inspect "$IMAGE" --format '{{.Id}}'
