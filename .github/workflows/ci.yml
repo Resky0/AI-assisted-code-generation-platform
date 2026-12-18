@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, dev, codex/online-deployment-optimization, 'feat/**', 'fix/**', 'chore/**', 'ci/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Java 21 / Unit tests and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # Other suites use live AI, storage or database services.
+      - name: Run isolated tests and package the application
+        run: |
+          mvn -B -ntp -DfailIfNoTests=true \
+            -Dtest=AiCostControlServiceImplTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest \
+            clean package
+          test -s target/*.jar
+
+  frontend:
+    name: Node 22 / Type check and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: yu-ai-code-mother-frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: yu-ai-code-mother-frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # The build script runs vue-tsc and Vite in parallel.
+      - run: npm run build
+      - run: test -s dist/index.html
+
+  images:
+    name: Docker / ${{ matrix.service }}
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: backend
+            context: .
+          - service: frontend
+            context: ./yu-ai-code-mother-frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and inspect local image
+        env:
+          DOCKER_BUILDKIT: '1'
+          IMAGE: codegen-${{ matrix.service }}:${{ github.sha }}
+          CONTEXT: ${{ matrix.context }}
+        run: |
+          docker build --tag "$IMAGE" "$CONTEXT"
+          docker image inspect "$IMAGE" --format '{{.Id}}'
