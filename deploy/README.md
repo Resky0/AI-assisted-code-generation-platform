@@ -106,7 +106,7 @@ Compose 自动建立项目网络，服务通过服务名互访。`depends_on.con
 | 前端刷新报 404 | `location /` 通过 `try_files` 回退到 `index.html`。`/dist/` 单独匹配，缺少发布文件时不会回退到平台首页 |
 | API 报 404 或 502 | `proxy_pass` 保留 `/api` 前缀，`backend:8123` 由 Docker DNS 解析。检查后端日志和 `/api/health/` |
 | AI 输出一次性出现或中断 | `proxy_buffering off` 立即传递 SSE，`proxy_read_timeout 1200s` 限制相邻读取间隔。外层网关也应关闭响应缓冲并放宽超时。API 访问日志默认关闭，避免记录含提示词的 URL |
-| 发布链接可以打开但没有封面 | `localhost` 在后端容器中指向后端自己。默认本地地址可供浏览器测试，但容器截图需要双方均可访问的 `PUBLIC_ORIGIN`，同时要配置 COS |
+| 发布链接可以打开但没有封面 | 浏览器使用 `PUBLIC_ORIGIN`，容器内 Chrome 通过 `code.screenshot-host` 访问 `http://frontend/dist/{deployKey}/`。先在后端容器检查该路径能否返回 HTML，再核对 COS 上传权限和返回的图片地址 |
 | MySQL 长时间不健康 | 检查初始化日志、旧卷中的密码与表结构。不要重复执行已包含 `generationStatus` 的迁移 |
 | Vue 构建失败 | 查看后端日志、npm 仓库连通性、卷权限、可用内存和磁盘。运行期安装依赖和构建分别有 300 秒、180 秒超时 |
 
@@ -121,4 +121,6 @@ Compose 自动建立项目网络，服务通过服务名互访。`depends_on.con
 - 使用后端普通用户在两个代码卷内写入测试页，通过 `/api/static/` 和 `/dist/` 成功读取。Nginx 端实际写入被只读文件系统拒绝。
 - Chromium 和 ChromeDriver 版本匹配，Chromium 无头模式生成了测试页面截图。重建后端后，预览与发布页面仍能访问。
 
-尚未使用真实模型验证 SSE、生成工程构建或完整应用发布流程，未测试 Java Selenium 自动截图与 COS 上传链路。上述测试页用于验证文件路径、代理和卷权限。
+后续验证中，Windows 本机和独立 Docker 环境均使用真实模型生成了单文件 HTML，确认 SSE、文件保存和页面预览正常。复杂 Vue 工程尚未完成同等测试。
+
+封面修复已对一个已有发布页分步验证。先用镜像内的 Java Selenium 通过内部 Nginx 截图、压缩，再用 COS 客户端上传。匿名下载的 JPEG 与原图哈希一致，回填后应用详情接口返回相同地址。未重新发布该应用，未额外触发第二次上传。已有空封面不会因重启自动回填。

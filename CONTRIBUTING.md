@@ -29,7 +29,7 @@ git switch -c feat/vue-build-status
 
 执行 `git push -u origin HEAD`，创建 PR 时明确选择目标分支 `dev`。说明改动、关联 Issue、验证结果和影响范围。建议使用 Squash and merge，将一个任务整理成一条语义清晰的提交。
 
-CI 检查分支流向，使用 Java 21 执行 5 个隔离测试类并打包，用 Node 22 执行 npm ci、类型检查和 Vite 构建。以上通过后分别构建两个 Docker 镜像。增加独立测试类时同步维护工作流里的 Maven 测试清单。真实外部服务集成测试另行安排。
+CI 检查分支流向，使用 Java 21 执行 6 个隔离测试类并打包，用 Node 22 执行 npm ci、类型检查和 Vite 构建。以上通过后分别构建两个 Docker 镜像。增加独立测试类时同步维护工作流里的 Maven 测试清单。真实外部服务集成测试另行安排。
 
 ## 3. 从 dev 发布到 main
 

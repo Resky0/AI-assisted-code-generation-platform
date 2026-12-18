@@ -62,7 +62,7 @@ jobs:
       - name: Run isolated tests and package the application
         run: |
           mvn -B -ntp -DfailIfNoTests=true \
-            -Dtest=AiCostControlServiceImplTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest \
+            -Dtest=AiCostControlServiceImplTest,AppCoverAddressTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest \
             clean package
           test -s target/*.jar
 
