@@ -1,6 +1,78 @@
 # AI-assisted-code-generation-platform
 
-`AI-assisted-code-generation-platform` 是一个 AI 代码生成与应用发布平台。用户输入自然语言需求后，系统会自动选择合适的代码生成模式，流式生成网页或 Vue 项目代码，并支持在线预览、二次对话修改、代码下载、应用部署、封面截图和后台管理。
+用自然语言生成 HTML 页面、多文件网站或 Vue 3 工程。你可以在对话中修改页面，在线预览，下载源码 ZIP，或发布为可分享的网页。发布后，后台会自动截图并将封面上传至腾讯云 COS。
+
+[Docker 快速启动](#快速启动) · [本地开发](#本地开发) · [分支与持续集成](#分支与持续集成) · [部署配置](deploy/README.md) · [贡献指南](CONTRIBUTING.md)
+
+## 快速启动
+
+准备 Git、支持 Linux 容器的 Docker、Docker Compose v2 和可用的模型 API 密钥。仓库的 [compose.yaml](compose.yaml) 会构建前后端镜像，并启动独立的 MySQL 和 Redis。首次启动使用新数据卷。
+
+### 1. 获取稳定版本
+
+```bash
+git clone --branch main https://github.com/Resky0/AI-assisted-code-generation-platform.git
+cd AI-assisted-code-generation-platform
+```
+
+### 2. 配置运行环境
+
+将 [deploy/.env.example](deploy/.env.example) 复制为 `deploy/.env`。已有配置时请保留原文件。按所用终端选择一条命令。
+
+```powershell
+# Windows PowerShell
+if (-not (Test-Path -LiteralPath deploy/.env)) { Copy-Item -LiteralPath deploy/.env.example -Destination deploy/.env }
+```
+
+```bash
+# Linux / macOS
+test -f deploy/.env || (umask 077 && cp deploy/.env.example deploy/.env)
+```
+
+| 配置项 | 用途 |
+| --- | --- |
+| `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`REDIS_PASSWORD` | 分别设置三个独立的随机密码。 |
+| `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`、`AI_REASONING_MODEL` | 填写密钥，核对接口地址及模型名称。生成 Vue 工程前确认推理模型有可用额度。 |
+| `PUBLIC_ORIGIN` | 填写浏览器实际访问的站点地址，包含协议和必要端口，末尾不加斜杠。通过域名发布时应与反向代理的站点域名一致。 |
+| `COS_*` | 需要自动封面时配置存储桶、地域、访问域名和上传凭据。 |
+
+### 3. 启动并验证
+
+```bash
+docker compose --env-file deploy/.env config --quiet
+docker compose --env-file deploy/.env up -d --build --wait
+docker compose --env-file deploy/.env ps
+```
+
+默认打开 [平台首页](http://127.0.0.1:8080/) 和 [健康接口](http://127.0.0.1:8080/api/health/)。注册登录后，可以尝试输入“用 Vue 3 创建一个支持添加、完成和筛选任务的看板”。生成会消耗模型额度。
+
+1. 等待页面完成构建，在预览窗口添加任务并切换筛选条件。
+2. 下载 ZIP，确认包含 Vue 源码和 `package.json`。
+3. 点击部署，在新窗口打开返回的链接，检查样式与交互。配置 COS 后，稍等片刻再查看应用封面。
+
+如已有外部 MySQL、Redis 或站点网关，请先核对网络、数据卷和反向代理配置。详见 [Docker 运行与配置说明](deploy/README.md)。
+
+## 分支与持续集成
+
+`main` 保存稳定发布版本，`dev` 用于集成测试。开发前先同步 `dev`，每项需求创建独立分支。旧的 `master` 保留历史。
+
+```text
+feat/*、fix/*、chore/*、ci/*
+        ↓ PR · 自动构建和测试
+       dev
+        ↓ 集成验证通过后，从 dev 提交发布 PR
+       main
+```
+
+| 触发条件 | [GitHub Actions 工作流](.github/workflows/ci.yml) 的行为 |
+| --- | --- |
+| 向 `dev` 提交 PR | 检查任务分支名称，运行测试和构建。 |
+| 推送或合并到 `dev` | 对集成后的版本重新执行测试和构建。 |
+| 向 `main` 提交 PR | 检查来源是否为本仓库的 `dev`，验证待发布版本。 |
+
+CI 并行执行 Java 21 的隔离单元测试及 JAR 打包、Node.js 22 的 TypeScript 类型检查及 Vite 构建。两项通过后，分别验证前后端 Docker 镜像构建。镜像仅保留在临时运行环境，合并到 `main` 不会部署到生产服务器。
+
+提交和 PR 标题采用 Conventional Commits，例如 `fix(app): 等待 Vue 构建完成后再显示预览`。分支命名、合并方式和发布步骤见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 项目演示
 
@@ -22,18 +94,10 @@
 
 ## 核心功能
 
-- 自然语言创建应用：输入需求描述后创建应用，并进入 AI 对话生成流程。
-- 智能生成类型路由：根据用户需求自动选择 `html`、`multi_file` 或 `vue_project` 生成模式。
-- 流式代码生成：基于 SSE 实时返回 AI 生成内容，前端同步展示对话过程。
-- 实时预览：生成完成后通过静态资源接口预览网页效果。
-- 多轮对话迭代：保留应用级对话历史，支持继续描述修改需求。
-- 可视化编辑辅助：在预览区选择页面元素后，可把元素信息带入下一轮修改提示。
-- 应用部署：将生成结果部署到本地发布目录，并返回可访问链接。
-- 代码下载：应用创建者可下载生成代码压缩包。
-- 自动封面截图：部署后可通过 Selenium 截图，并上传到对象存储作为应用封面。
-- 用户体系：支持注册、登录、退出、当前登录用户获取。
-- 后台管理：管理员可管理用户、应用、精选应用和对话记录。
-- 限流与缓存：AI 对话接口支持基于 Redis/Redisson 的限流，精选应用列表支持缓存。
+- **创建与生成**　首次发起生成请求时检查配额并选择生成类型，通过 SSE 流式返回代码。
+- **预览与修改**　保留应用级对话历史，支持在预览区选择元素，将元素信息带入下一轮修改。
+- **下载与发布**　创建者可下载源码、发布应用并分享链接。后台使用 Selenium 和 Chromium 截图，上传 COS 后更新封面。
+- **用户与管理**　支持注册登录、精选应用、用户管理、对话记录和 AI 用量查询。使用 Redis 和 Redisson 实现缓存、限流与配额控制。
 
 ## 技术栈
 
@@ -96,21 +160,36 @@ sequenceDiagram
 
     U->>F: 输入应用需求
     F->>B: 创建应用
-    B->>A: 判断生成类型
     B-->>F: 返回应用 ID
     F->>B: 建立 SSE 生成连接
+    B->>B: 校验权限及额度
+    opt 首次生成
+        B->>A: 判断生成类型
+    end
     B->>A: 流式生成代码
     A-->>B: 返回生成片段
     B-->>F: 推送生成内容
     B->>S: 保存生成文件
+    opt Vue 工程
+        B->>S: 异步安装依赖并构建 dist
+    end
     F->>B: 请求静态预览
     B-->>F: 返回生成页面资源
+    F->>B: 发布应用
+    B->>S: 发布 Vue 构建产物或静态文件
+    B-->>F: 返回发布链接
+    B->>B: 异步截图并更新封面
 ```
 
 ## 项目结构
 
 ```text
 .
+├── .github/workflows/ci.yml         # GitHub Actions 检查
+├── CONTRIBUTING.md                   # 分支与提交规范
+├── Dockerfile                        # 后端镜像
+├── compose.yaml                      # 本地四服务编排
+├── deploy/                           # 环境模板、Spring 和 Nginx 配置
 ├── sql/                              # 数据库初始化脚本
 │   └── create_sql.sql
 ├── src/
@@ -136,7 +215,7 @@ sequenceDiagram
 │   │       ├── mapper/              # XML Mapper
 │   │       ├── prompt/              # AI 系统提示词
 │   │       ├── application.yml
-│   │       └── application-local.yml
+│   │       └── application-local.yml  # 本地创建，Git 忽略
 │   └── test/                        # 后端测试
 ├── tmp/                             # 生成代码与部署产物目录
 ├── yu-ai-code-mother-frontend/       # Vue 前端项目
@@ -149,50 +228,49 @@ sequenceDiagram
 │   │   ├── router/                  # 路由
 │   │   ├── stores/                  # Pinia 状态
 │   │   └── utils/                   # 工具函数
+│   ├── Dockerfile                    # 前端镜像
 │   ├── package.json
 │   └── vite.config.ts
 ├── pom.xml
 └── README.md
 ```
 
-## 环境要求
+## 本地开发
 
-- JDK 21+
-- Maven 3.9+
-- Node.js 22+，建议与前端依赖版本保持一致
-- MySQL 8+
-- Redis 6+
-- 可访问的大模型 API Key
-- 如需封面截图与对象存储上传，需要配置 Selenium 运行环境和腾讯云 COS
+直接运行源码时，准备 JDK 21、Maven 3.9 或 Maven Wrapper、Node.js 22、MySQL 8 和 Redis。后端构建用户生成的 Vue 项目也会调用 npm。使用截图功能还需配置 Chromium、匹配的驱动和腾讯云 COS。
 
-## 快速开始
+### 1. 从 dev 创建任务分支
 
-### 1. 克隆项目
+在已克隆的仓库内执行以下命令。先确认工作区干净，遇到分支分叉时先检查差异。
 
 ```bash
-git clone <your-repository-url>
-cd yu-ai-code-mother
+git status --short --branch
+git fetch origin
+git switch dev
+git merge --ff-only origin/dev
+git switch -c feat/task-filter
 ```
 
 ### 2. 初始化数据库
 
-执行数据库脚本：
+在独立的开发数据库环境中执行初始化脚本。
 
 ```bash
 mysql -u root -p < sql/create_sql.sql
 ```
 
-脚本会创建 `yu_ai_code_mother` 数据库，并初始化以下表：
+脚本会创建 `yu_ai_code_mother` 数据库，并初始化以下四张表。
 
-- `user`：用户表
-- `app`：应用表
-- `chat_history`：对话历史表
+- `user` 用户表
+- `app` 应用表
+- `chat_history` 对话历史表
+- `ai_model_usage` 模型调用与用量记录表
 
 ### 3. 配置后端
 
 后端默认读取 `src/main/resources/application.yml`，并启用 `local` profile。请根据本地环境配置数据库、Redis、AI 模型和对象存储。
 
-建议将敏感信息放在本地配置或环境变量中，不要提交真实密钥。
+在 `src/main/resources/application-local.yml` 覆盖本地配置。下面的值仅作示例，按实际服务替换。该文件已被 Git 忽略。
 
 ```yaml
 spring:
@@ -221,6 +299,14 @@ langchain4j:
       base-url: https://your-model-compatible-endpoint
       api-key: your-api-key
       model-name: your-streaming-model-name
+    routing-chat-model:
+      base-url: https://your-model-compatible-endpoint
+      api-key: your-api-key
+      model-name: your-routing-model-name
+    reasoning-streaming-chat-model:
+      base-url: https://your-model-compatible-endpoint
+      api-key: your-api-key
+      model-name: your-reasoning-model-name
 
 cos:
   client:
@@ -244,25 +330,25 @@ dashscope:
 ./mvnw spring-boot:run
 ```
 
-Windows 环境可使用：
+Windows 环境可使用
 
-```bash
-mvnw.cmd spring-boot:run
+```powershell
+.\mvnw.cmd spring-boot:run
 ```
 
-后端默认地址：
+后端默认地址
 
 ```text
 http://localhost:8123/api
 ```
 
-接口文档默认地址：
+接口文档默认地址
 
 ```text
 http://localhost:8123/api/doc.html
 ```
 
-健康检查：
+健康检查
 
 ```text
 GET http://localhost:8123/api/health/
@@ -270,21 +356,21 @@ GET http://localhost:8123/api/health/
 
 ### 5. 配置前端
 
-进入前端目录：
+进入前端目录
 
 ```bash
 cd yu-ai-code-mother-frontend
-npm install
+npm ci
 ```
 
-本地开发环境变量位于 `.env.development`：
+本地开发环境变量位于 `.env.development` 
 
 ```env
 VITE_DEPLOY_DOMAIN=http://localhost
 VITE_API_BASE_URL=/api
 ```
 
-Vite 已配置 `/api` 代理到后端：
+Vite 将 `/api` 请求代理到以下后端地址。
 
 ```text
 http://localhost:8123
@@ -296,32 +382,24 @@ http://localhost:8123
 npm run dev
 ```
 
-前端启动后访问终端输出的本地地址，通常为：
+前端启动后访问终端输出的本地地址，通常为 `http://localhost:5173`。
 
-```text
-http://localhost:5173
-```
 
 ## 常用命令
 
 ### 后端
 
+在项目根目录复现 CI 的隔离测试和打包。完整测试套件中部分用例依赖数据库、Redis 或外部模型，运行前先确认测试环境与费用。
+
 ```bash
-# 启动
-./mvnw spring-boot:run
-
-# 测试
-./mvnw test
-
-# 打包
-./mvnw clean package
+mvn -B -ntp -DfailIfNoTests=true -Dtest=AiCostControlServiceImplTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest clean package
 ```
 
 ### 前端
 
 ```bash
 # 安装依赖
-npm install
+npm ci
 
 # 开发环境
 npm run dev
@@ -344,14 +422,15 @@ npm run openapi2ts
 
 ## 主要页面
 
-- `/`：首页，创建应用、查看我的应用、查看精选应用。
-- `/user/login`：用户登录。
-- `/user/register`：用户注册。
-- `/app/chat/:id`：应用对话生成页，包含 AI 对话、实时预览、部署、下载和可视化编辑辅助。
-- `/app/edit/:id`：应用编辑页。
-- `/admin/userManage`：用户管理。
-- `/admin/appManage`：应用管理。
-- `/admin/chatManage`：对话记录管理。
+- `/` 首页，创建应用、查看我的应用、查看精选应用。
+- `/user/login` 用户登录。
+- `/user/register` 用户注册。
+- `/app/chat/:id` 应用对话生成页，包含 AI 对话、实时预览、部署、下载和可视化编辑辅助。
+- `/app/edit/:id` 应用编辑页。
+- `/admin/userManage` 用户管理。
+- `/admin/appManage` 应用管理。
+- `/admin/aiUsage` 管理员查看 AI 用量。
+- `/admin/chatManage` 对话记录管理。
 
 ## 主要接口
 
@@ -359,36 +438,42 @@ npm run openapi2ts
 
 ### 用户接口
 
-- `POST /user/register`：用户注册
-- `POST /user/login`：用户登录
-- `GET /user/get/login`：获取当前登录用户
-- `POST /user/logout`：退出登录
-- `POST /user/list/page/vo`：管理员分页查询用户
+- `POST /user/register` 用户注册
+- `POST /user/login` 用户登录
+- `GET /user/get/login` 获取当前登录用户
+- `POST /user/logout` 退出登录
+- `POST /user/list/page/vo` 管理员分页查询用户
 
 ### 应用接口
 
-- `POST /app/add`：创建应用
-- `GET /app/chat/gen/code`：流式生成代码，返回 `text/event-stream`
-- `POST /app/deploy`：部署应用
-- `GET /app/download/{appId}`：下载应用代码
-- `POST /app/delete`：删除应用
-- `POST /app/update`：更新应用
-- `GET /app/get/vo`：获取应用详情
-- `POST /app/my/list/page/vo`：分页查询我的应用
-- `POST /app/good/list/page/vo`：分页查询精选应用
-- `POST /app/admin/list/page/vo`：管理员分页查询应用
-- `POST /app/admin/update`：管理员更新应用
-- `POST /app/admin/delete`：管理员删除应用
+- `POST /app/add` 创建应用
+- `GET /app/chat/gen/code` 流式生成代码，返回 `text/event-stream`
+- `POST /app/deploy` 部署应用
+- `GET /app/download/{appId}` 下载应用代码
+- `POST /app/delete` 删除应用
+- `POST /app/update` 更新应用
+- `GET /app/get/vo` 获取应用详情
+- `POST /app/my/list/page/vo` 分页查询我的应用
+- `POST /app/good/list/page/vo` 分页查询精选应用
+- `POST /app/admin/list/page/vo` 管理员分页查询应用
+- `POST /app/admin/update` 管理员更新应用
+- `POST /app/admin/delete` 管理员删除应用
 
 ### 对话历史接口
 
-- `GET /chatHistory/app/{appId}`：游标分页查询应用对话历史
-- `POST /chatHistory/admin/list/page/vo`：管理员分页查询全部对话历史
+- `GET /chatHistory/app/{appId}` 游标分页查询应用对话历史
+- `POST /chatHistory/admin/list/page/vo` 管理员分页查询全部对话历史
+
+### AI 配额与用量
+
+- `GET /ai/cost/quota` 查询当前用户的可用配额。
+- `GET /ai/cost/admin/summary` 获取管理员用量概览。
+- `POST /ai/cost/admin/records/page` 分页查询调用记录。
 
 ### 静态资源与健康检查
 
-- `GET /static/{dir}/**`：访问生成后的静态资源
-- `GET /health/`：健康检查
+- `GET /static/{dir}/**` 访问生成后的静态资源
+- `GET /health/` 健康检查
 
 ## 代码生成类型
 
@@ -398,13 +483,13 @@ npm run openapi2ts
 | 原生多文件 | `multi_file` | 生成 HTML、CSS、JS 等多文件结构 |
 | Vue 工程 | `vue_project` | 生成 Vue 项目，部署前会执行项目构建 |
 
-生成代码默认保存到：
+生成代码默认保存到
 
 ```text
 tmp/code_output
 ```
 
-部署产物默认保存到：
+部署产物默认保存到
 
 ```text
 tmp/code_deploy
@@ -417,14 +502,15 @@ tmp/code_deploy
 - 管理员可管理用户、应用和对话历史。
 - 管理员可设置应用优先级，优先级为 `99` 的应用会进入精选列表。
 
-## 注意事项
+## 常见问题
 
-- 项目依赖 MySQL 和 Redis，启动后端前请确保服务可用。
-- AI 生成、图片检索、图片生成、封面截图和对象存储上传都需要对应外部服务配置。
-- 代码生成接口存在限流策略，默认按用户维度限制 AI 对话频率。
-- Vue 工程部署前会执行构建，请确保生成项目依赖可正常安装和构建。
-- 本地部署访问域名默认是 `http://localhost`，生产环境请根据实际域名和静态资源服务调整。
-- 仓库中如存在本地密钥配置，建议迁移到本机私有配置或环境变量，避免泄露。
+| 现象 | 优先检查 |
+| --- | --- |
+| Vue 生成结束后暂时无法预览 | [#1](https://github.com/Resky0/AI-assisted-code-generation-platform/issues/1) 记录了生成状态先于构建完成的问题。查看后端 npm 日志，确认 `dist/index.html` 已生成。 |
+| 生成中断，提示稍后重试 | 先检查平台配额，再检查模型供应商额度及模型权限。供应商额度不足也可能返回通用错误，见 [#2](https://github.com/Resky0/AI-assisted-code-generation-platform/issues/2)。 |
+| 发布链接返回 404 | 核对 `PUBLIC_ORIGIN` 是否匹配浏览器访问的域名，并检查 Nginx 的 `/dist/` 路由和共享发布目录。 |
+| 页面能打开，登录出现 502 | 检查反向代理是否指向实际映射的前端端口。仓库 Compose 默认入口为 `127.0.0.1:8080`，前端通过容器网络访问 `backend:8123`。 |
+| 发布成功但没有封面 | 截图异步执行。确认截图进程能访问发布页，再检查浏览器驱动、COS 上传权限和图片访问地址。 |
 
 ## License
 
