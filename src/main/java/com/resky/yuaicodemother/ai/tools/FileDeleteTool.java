@@ -46,11 +46,10 @@ public class FileDeleteTool extends BaseTool {
                 return "错误：不允许删除重要文件 - " + fileName;
             }
             Files.delete(path);
-            log.info("成功删除文件: {}", path.toAbsolutePath());
             return "文件删除成功: " + relativeFilePath;
         } catch (IOException e) {
             String errorMessage = "删除文件失败: " + relativeFilePath + ", 错误: " + e.getMessage();
-            log.error(errorMessage, e);
+            log.error("Tool failed type={}", e.getClass().getSimpleName());
             return errorMessage;
         }
     }

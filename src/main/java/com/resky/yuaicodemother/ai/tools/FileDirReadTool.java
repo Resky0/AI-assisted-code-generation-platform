@@ -79,7 +79,7 @@ public class FileDirReadTool extends BaseTool {
 
         } catch (Exception e) {
             String errorMessage = "读取目录结构失败: " + relativeDirPath + ", 错误: " + e.getMessage();
-            log.error(errorMessage, e);
+            log.error("Tool failed type={}", e.getClass().getSimpleName());
             return errorMessage;
         }
     }

@@ -86,7 +86,7 @@ public class ChatHistoryServiceImpl extends ServiceImpl<ChatHistoryMapper, ChatH
             log.info("成功为 appId: {} 加载了 {} 条历史对话", appId, loadedCount);
             return loadedCount;
         } catch (Exception e) {
-            log.error("加载历史对话失败，appId: {}, error: {}", appId, e.getMessage(), e);
+            log.error("加载历史对话失败，appId: {} type={}", appId, e.getClass().getSimpleName());
             // 加载失败不影响系统运行，只是没有历史上下文
             return 0;
         }

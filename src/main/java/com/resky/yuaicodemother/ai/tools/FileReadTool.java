@@ -40,7 +40,7 @@ public class FileReadTool extends BaseTool {
             return Files.readString(path);
         } catch (IOException e) {
             String errorMessage = "读取文件失败: " + relativeFilePath + ", 错误: " + e.getMessage();
-            log.error(errorMessage, e);
+            log.error("Tool failed type={}", e.getClass().getSimpleName());
             return errorMessage;
         }
     }

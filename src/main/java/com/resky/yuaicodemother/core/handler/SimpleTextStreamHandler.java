@@ -40,7 +40,7 @@ public class SimpleTextStreamHandler {
                 })
                 .doOnError(error -> {
                     // 如果AI回复失败，也要记录错误消息
-                    String errorMessage = "AI回复失败: " + error.getMessage();
+                    String errorMessage = aiResponseBuilder + "\n\n生成中断，已保留当前结果。";
                     chatHistoryService.addChatMessage(appId, errorMessage, ChatHistoryMessageTypeEnum.AI.getValue(), loginUser.getId());
                 });
     }
