@@ -30,6 +30,8 @@ jobs:
           persist-credentials: false
       - name: Validate branch policy tests
         run: python3 -B .github/ci/test_branch_policy.py
+      - name: Verify offline migration audit
+        run: python3 -B deploy/test_check_apps.py
       - name: Verify branch ancestry and dev integration
         if: github.event_name == 'pull_request'
         env:
