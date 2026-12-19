@@ -1,5 +1,6 @@
 package dev.langchain4j.service;
 
+import com.resky.yuaicodemother.generation.GenerationRun;
 import dev.langchain4j.Internal;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -158,11 +159,18 @@ class AiServiceStreamingResponseHandler implements StreamingChatResponseHandler 
             onError(usageError != null ? usageError : new IncompleteStreamException(truncated));
             return;
         }
+        Throwable limitError = usageError != null ? usageError : checkLimits(cumulativeUsage, completedToolRounds);
+        if (limitError != null) {
+            onError(limitError);
+            return;
+        }
+        GenerationRun.checkpoint();
         addToMemory(aiMessage);
         if (aiMessage.hasToolExecutionRequests()) {
             for (ToolExecutionRequest toolExecutionRequest : aiMessage.toolExecutionRequests()) {
                 String toolName = toolExecutionRequest.name();
                 ToolExecutor toolExecutor = toolExecutors.get(toolName);
+                GenerationRun.checkpoint();
                 String toolExecutionResult = toolExecutor.execute(toolExecutionRequest, memoryId);
                 ToolExecutionResultMessage toolExecutionResultMessage =
                         ToolExecutionResultMessage.from(toolExecutionRequest, toolExecutionResult);
@@ -177,11 +185,7 @@ class AiServiceStreamingResponseHandler implements StreamingChatResponseHandler 
                 }
             }
 
-            Throwable limitError = usageError != null ? usageError : checkLimits(cumulativeUsage, completedToolRounds);
-            if (limitError != null) {
-                onError(limitError);
-                return;
-            }
+
 
             ChatRequest chatRequest = ChatRequest.builder()
                     .messages(messagesToSend(memoryId))
@@ -211,13 +215,10 @@ class AiServiceStreamingResponseHandler implements StreamingChatResponseHandler 
                     startedAt,
                     completedToolRounds);
 
+            GenerationRun.checkpoint();
             context.streamingChatModel.chat(chatRequest, handler);
         } else {
-            Throwable limitError = usageError != null ? usageError : checkLimits(cumulativeUsage, completedToolRounds);
-            if (limitError != null) {
-                onError(limitError);
-                return;
-            }
+
             if (completeResponseHandler != null) {
                 ChatResponse finalChatResponse = ChatResponse.builder()
                         .aiMessage(aiMessage)
@@ -286,11 +287,10 @@ class AiServiceStreamingResponseHandler implements StreamingChatResponseHandler 
             try {
                 errorHandler.accept(error);
             } catch (Exception e) {
-                LOG.error("While handling the following error...", error);
-                LOG.error("...the following error happened", e);
+                LOG.error("Stream error handler failed type={}", e.getClass().getSimpleName());
             }
         } else {
-            LOG.warn("Ignored error", error);
+            LOG.warn("Ignored error type={}", error.getClass().getSimpleName());
         }
     }
 }
