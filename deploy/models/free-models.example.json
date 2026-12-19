@@ -1,0 +1,20 @@
+{
+  "account": "replace-with-account-alias",
+  "region": "cn-beijing",
+  "vueThinking": true,
+  "models": [
+    {
+      "code": "replace-with-confirmed-version",
+      "enabled": false,
+      "freeOnlyConfirmed": false,
+      "expiresAt": "2000-01-01T00:00:00Z",
+      "priority": 10,
+      "contextTokens": 0,
+      "maxOutput": 0,
+      "scenes": ["NAME", "ROUTING", "HTML", "MULTI_FILE", "VUE"],
+      "streaming": false,
+      "multiRoundTools": false,
+      "thinking": false
+    }
+  ]
+}

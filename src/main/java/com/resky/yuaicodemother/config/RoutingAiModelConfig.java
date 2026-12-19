@@ -1,5 +1,7 @@
 package com.resky.yuaicodemother.config;
 
+import com.resky.yuaicodemother.generation.FreeModelClient;
+import com.resky.yuaicodemother.generation.FreeModels.Scene;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
 import lombok.Data;
@@ -12,6 +14,9 @@ import org.springframework.context.annotation.Scope;
 @ConfigurationProperties(prefix = "langchain4j.open-ai.routing-chat-model")
 @Data
 public class RoutingAiModelConfig {
+
+    @jakarta.annotation.Resource
+    private FreeModelClient freeModelClient;
 
     private String baseUrl;
 
@@ -34,14 +39,15 @@ public class RoutingAiModelConfig {
     @Scope("prototype")
     public ChatModel routingChatModelPrototype() {
         return OpenAiChatModel.builder()
-                .httpClientBuilder(FlashModelHttpClient.forModel(baseUrl, modelName))
+                .httpClientBuilder(freeModelClient.forScene(Scene.ROUTING))
+                .maxRetries(0)
                 .apiKey(apiKey)
                 .modelName(modelName)
                 .baseUrl(baseUrl)
                 .maxTokens(Math.min(maxTokens == null ? 128 : maxTokens, 128))
                 .temperature(temperature)
-                .logRequests(logRequests)
-                .logResponses(logResponses)
+                .logRequests(false)
+                .logResponses(false)
                 .build();
     }
 
@@ -52,14 +58,15 @@ public class RoutingAiModelConfig {
     @Scope("prototype")
     public ChatModel appNameChatModelPrototype() {
         return OpenAiChatModel.builder()
-                .httpClientBuilder(FlashModelHttpClient.forModel(baseUrl, modelName))
+                .httpClientBuilder(freeModelClient.forScene(Scene.NAME))
+                .maxRetries(0)
                 .apiKey(apiKey)
                 .modelName(modelName)
                 .baseUrl(baseUrl)
                 .maxTokens(256)
                 .temperature(temperature)
-                .logRequests(logRequests)
-                .logResponses(logResponses)
+                .logRequests(false)
+                .logResponses(false)
                 .build();
     }
 }

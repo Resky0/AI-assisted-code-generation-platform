@@ -1,5 +1,7 @@
 package com.resky.yuaicodemother.config;
 
+import com.resky.yuaicodemother.generation.FreeModelClient;
+import com.resky.yuaicodemother.generation.FreeModels.Scene;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 import lombok.Data;
@@ -14,6 +16,9 @@ import java.time.Duration;
 @ConfigurationProperties(prefix = "langchain4j.open-ai.streaming-chat-model")
 @Data
 public class StreamingChatModelConfig {
+
+    @jakarta.annotation.Resource
+    private FreeModelClient freeModelClient;
 
     private String baseUrl;
 
@@ -34,16 +39,20 @@ public class StreamingChatModelConfig {
     @Bean
     @Scope("prototype")
     public StreamingChatModel streamingChatModelPrototype() {
+        return forScene(Scene.HTML);
+    }
+
+    public StreamingChatModel forScene(Scene scene) {
         return OpenAiStreamingChatModel.builder()
-                .httpClientBuilder(FlashModelHttpClient.forModel(baseUrl, modelName))
+                .httpClientBuilder(freeModelClient.forScene(scene))
                 .timeout(timeout)
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
                 .modelName(modelName)
                 .maxTokens(Math.min(maxTokens == null ? 8192 : maxTokens, 8192))
                 .temperature(temperature)
-                .logRequests(logRequests)
-                .logResponses(logResponses)
+                .logRequests(false)
+                .logResponses(false)
                 .build();
     }
 }

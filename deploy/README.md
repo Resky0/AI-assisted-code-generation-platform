@@ -18,7 +18,7 @@ if (-not (Test-Path -LiteralPath deploy/.env)) {
 test -f deploy/.env || (umask 077 && cp deploy/.env.example deploy/.env)
 ```
 
-填写 `deploy/.env` 的 **MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD、REDIS_PASSWORD、AI_API_KEY**。前三项使用三组独立随机密码。选择与密钥匹配的模型地址和名称。请勿将真实密钥写入模板或上传到仓库。[本目录的 Git 忽略规则](./.gitignore) 已排除 `deploy/.env`。
+填写 `deploy/.env` 的 **MYSQL_ROOT_PASSWORD、MYSQL_PASSWORD、REDIS_PASSWORD、AI_API_KEY**。前三项使用三组独立随机密码。使用百炼北京密钥，按[配置说明](free-models.md)核实并启用免费白名单。请勿将真实密钥写入模板或上传到仓库。[本目录的 Git 忽略规则](./.gitignore) 已排除 `deploy/.env`。
 
 ```bash
 # 先校验必填变量和 Compose 结构，避免输出完整的密钥配置
@@ -76,8 +76,8 @@ docker compose --env-file deploy/.env down
 | `REDIS_PASSWORD` | Redis 默认用户密码，同时供后端和 `redis-cli` 检查使用 |
 | `WEB_BIND`、`WEB_PORT` | 宿主机监听地址与端口，默认为 `127.0.0.1:8080`。服务器上可让 HTTPS 网关转发至该回环端口 |
 | `PUBLIC_ORIGIN` | 发布链接的外部地址，如 `https://aicode.example.com`，不含结尾斜杠和 `/dist`。修改访问端口时同步修改 |
-| `AI_BASE_URL`、`AI_MODEL`、`AI_API_KEY` | OpenAI 兼容接口的基础地址、模型名和密钥。普通、流式、推理、路由四类模型默认共用一个服务，按供应商实际支持的模型填写 |
-| `AI_REASONING_MODEL` | 专供推理式流式生成使用，留空时沿用 `AI_MODEL`。百炼北京入口可将 `AI_MODEL` 设为 `deepseek-v4-flash-0731`，将 `AI_REASONING_MODEL` 设为 `deepseek-v4-pro`。请确保密钥和地址属于同一服务商和地域 |
+| `AI_BASE_URL`、`AI_API_KEY` | 使用百炼北京兼容接口与对应账号的密钥 |
+| `AI_MODEL`、`AI_REASONING_MODEL` | SDK 初始化参数。实际的命名、路由、生成请求只使用 `deploy/models/free-models.json` 中已确认的免费候选 |
 | `COS_HOST`、`COS_BUCKET`、`COS_REGION` | COS 访问域名（含协议，无末尾斜杠）、完整桶名和地域 |
 | `COS_SECRET_ID`、`COS_SECRET_KEY` | COS 访问凭据。留空时用占位值满足客户端初始化，异步上传不能成功。代码仍会尝试截图和上传 |
 | `PEXELS_API_KEY`、`DASHSCOPE_API_KEY` | 分别用于图片检索和图像生成。留空时相关功能不可用 |

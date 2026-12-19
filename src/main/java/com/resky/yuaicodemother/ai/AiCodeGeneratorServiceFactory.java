@@ -32,6 +32,9 @@ import java.time.Duration;
 @Configuration
 public class AiCodeGeneratorServiceFactory {
 
+    @Resource
+    private com.resky.yuaicodemother.config.StreamingChatModelConfig streamConfig;
+
     @Resource(name = "openAiChatModel")
     private ChatModel chatModel;
 
@@ -139,7 +142,10 @@ public class AiCodeGeneratorServiceFactory {
             }
             case HTML, MULTI_FILE -> {
                 // 使用多例模式的 StreamingChatModel 解决并发问题
-                StreamingChatModel openAiStreamingChatModel = SpringContextUtil.getBean("streamingChatModelPrototype", StreamingChatModel.class);
+                StreamingChatModel openAiStreamingChatModel = streamConfig.forScene(
+                        codeGenType == CodeGenTypeEnum.HTML
+                                ? com.resky.yuaicodemother.generation.FreeModels.Scene.HTML
+                                : com.resky.yuaicodemother.generation.FreeModels.Scene.MULTI_FILE);
                 yield AiServices.builder(AiCodeGeneratorService.class)
                         .chatModel(chatModel)
                         .streamingChatModel(openAiStreamingChatModel)

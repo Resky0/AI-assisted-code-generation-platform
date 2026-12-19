@@ -34,7 +34,7 @@ test -f deploy/.env || (umask 077 && cp deploy/.env.example deploy/.env)
 | 配置项 | 用途 |
 | --- | --- |
 | `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`REDIS_PASSWORD` | 分别设置三个独立的随机密码。 |
-| `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`、`AI_REASONING_MODEL` | 填写密钥，核对接口地址及模型名称。生成 Vue 工程前确认推理模型有可用额度。 |
+| `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`、`AI_REASONING_MODEL` | 使用百炼北京兼容接口，配置 [免费白名单](deploy/free-models.md)。仅设置模型名称不会授权调用。 |
 | `PUBLIC_ORIGIN` | 填写浏览器实际访问的站点地址，包含协议和必要端口，末尾不加斜杠。通过域名发布时应与反向代理的站点域名一致。 |
 | `COS_*` | 需要自动封面时配置存储桶、地域、访问域名和上传凭据。 |
 

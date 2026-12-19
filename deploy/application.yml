@@ -1,4 +1,7 @@
 # 本文件只给容器使用。Compose 注入变量，固定服务名来自 compose.yaml。
+ai:
+  free-pool-file: ${AI_FREE_POOL_FILE:}
+
 spring:
   mvc:
     async:
