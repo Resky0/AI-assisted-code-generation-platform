@@ -118,6 +118,13 @@
             </span>
             <span v-else>AI 额度服务暂不可用，当前不能启动新任务</span>
           </div>
+          <div v-if="isGenerating" class="quota-bar" role="status">
+            <span>{{ phaseText }}。离开页面后任务仍会运行并消耗额度。</span>
+            <a-button v-if="taskId" danger size="small" :loading="stopping" @click="stopTask">
+              停止生成
+            </a-button>
+          </div>
+          <div v-else-if="taskNotice" class="quota-bar unavailable" role="status">{{ taskNotice }}</div>
           <div class="input-wrapper">
             <a-tooltip v-if="!isOwner" title="无法在别人的作品下对话哦~" placement="top">
               <a-textarea
@@ -186,7 +193,7 @@
           </div>
           <div v-else-if="isGenerating" class="preview-loading">
             <a-spin size="large" />
-            <p>正在生成网站...</p>
+            <p>{{ phaseText }}</p>
           </div>
           <iframe
             v-else
@@ -230,6 +237,7 @@ import {
 import { listAppChatHistory } from '@/api/chatHistoryController'
 import { CodeGenTypeEnum, formatCodeGenType } from '@/utils/codeGenTypes'
 import request from '@/request'
+import { createWriteFileTypewriter, type TypewriterController } from '@/utils/typewriterQueue'
 import { getAiQuota, type AiQuota } from '@/api/aiCostController'
 
 import MarkdownRenderer from '@/components/MarkdownRenderer.vue'
@@ -238,10 +246,6 @@ import DeploySuccessModal from '@/components/DeploySuccessModal.vue'
 import aiAvatar from '@/assets/aiAvatar.png'
 import { API_BASE_URL, getStaticPreviewUrl } from '@/config/env'
 import { VisualEditor, type ElementInfo } from '@/utils/visualEditor'
-import {
-  createWriteFileTypewriter,
-  type TypewriterController,
-} from '@/utils/typewriterQueue'
 
 import {
   CloudUploadOutlined,
@@ -273,8 +277,6 @@ const userInput = ref('')
 const isGenerating = ref(false)
 const quota = ref<AiQuota>()
 const messagesContainer = ref<HTMLElement>()
-const activeEventSources = new Set<EventSource>()
-const activeTypewriters = new Set<TypewriterController>()
 
 const formatToken = (value: number) => new Intl.NumberFormat('zh-CN').format(value)
 const fetchQuota = async () => {
@@ -403,6 +405,7 @@ const fetchAppInfo = async () => {
 
       // 先加载对话历史
       await loadChatHistory()
+      if ((isOwner.value || isAdmin.value) && await recoverTask()) return
       // 如果有至少2条对话记录，展示对应的网站
       if (messages.value.length >= 2) {
         updatePreview()
@@ -449,7 +452,7 @@ const sendInitialMessage = async (prompt: string) => {
 
   // 开始生成
   isGenerating.value = true
-  await generateCode(prompt, aiMessageIndex)
+  await generateCode(prompt, aiMessageIndex, true)
 }
 
 // 发送消息
@@ -502,151 +505,190 @@ const sendMessage = async () => {
   await generateCode(message, aiMessageIndex)
 }
 
-// 生成代码 - 使用 EventSource 处理流式响应
-const generateCode = async (userMessage: string, aiMessageIndex: number) => {
-  let eventSource: EventSource | null = null
-  let streamCompleted = false
-  const typewriter: TypewriterController = createWriteFileTypewriter({
+type Task = {
+  taskId: string
+  seq: number | string
+  phase: string
+  content: string
+  reason?: string
+  terminal: boolean
+}
+
+const tasksPath = () => `/app/${appId.value}/tasks`
+const taskId = ref('')
+const taskPhase = ref('')
+const taskNotice = ref('')
+const stopping = ref(false)
+const phaseText = computed(() => {
+  if (stopping.value) return '正在停止任务'
+  if (taskPhase.value === 'BUILDING') return '正在构建 Vue 工程'
+  if (taskPhase.value === 'RECONNECTING') return '连接中断，正在恢复进度'
+  if (taskPhase.value === 'GENERATING') return '正在生成网站'
+  return '正在准备生成'
+})
+let disposed = false
+let source: EventSource | undefined
+let writer: TypewriterController | undefined
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+
+const closeSubscription = () => {
+  source?.close()
+  source = undefined
+  clearTimeout(retryTimer)
+}
+
+const showTask = (task: Task, target: Message) => {
+  if (disposed) return
+  closeSubscription()
+  writer?.cancel()
+  const makeWriter = () => createWriteFileTypewriter({
     append: (content) => {
-      const targetMessage = messages.value[aiMessageIndex]
-      if (!targetMessage) return
-      targetMessage.content += content
-      targetMessage.loading = false
-      scrollToBottom()
+      target.content += content
+      target.loading = false
+      void nextTick(scrollToBottom)
     },
-    onDispose: () => activeTypewriters.delete(typewriter),
   })
-  activeTypewriters.add(typewriter)
+  writer = makeWriter()
+  taskId.value = task.taskId
+  taskPhase.value = task.phase
+  taskNotice.value = ''
+  isGenerating.value = !task.terminal
+  let cursor = Number(task.seq)
+  target.content = task.content
+  target.loading = !task.content && !task.terminal
 
-  const closeEventSource = () => {
-    if (!eventSource) return
-    eventSource.close()
-    activeEventSources.delete(eventSource)
-    eventSource = null
+  const finish = async (value: Task) => {
+    closeSubscription()
+    stopping.value = false
+    target.loading = false
+    writer?.cancel()
+    target.content = value.content || value.reason || '任务已结束'
+    taskNotice.value = value.reason || ''
+    isGenerating.value = false
+    void fetchQuota()
+    if (value.phase === 'COMPLETED') {
+      const result = await getAppVoById({ id: appId.value })
+      if (disposed || taskId.value !== value.taskId || isGenerating.value) return
+      if (result.data.data) appInfo.value = result.data.data
+      updatePreview()
+    }
   }
-
-  try {
-    // 获取 axios 配置的 baseURL
-    const baseURL = request.defaults.baseURL || API_BASE_URL
-
-    // 构建URL参数
-    const params = new URLSearchParams({
-      appId: appId.value || '',
-      message: userMessage,
-    })
-
-    const url = `${baseURL}/app/chat/gen/code?${params}`
-
-    // 创建 EventSource 连接
-    eventSource = new EventSource(url, {
-      withCredentials: true,
-    })
-    activeEventSources.add(eventSource)
-
-    // 处理接收到的消息
-    eventSource.onmessage = function (event) {
-      if (streamCompleted) return
-
-      try {
-        // 解析JSON包装的数据
-        const parsed = JSON.parse(event.data)
-        const content = parsed.d
-
-        // writeFile 的代码进入显示队列，其他内容仍会立即显示
-        if (content !== undefined && content !== null) {
-          typewriter.enqueue(String(content))
-        }
-      } catch (error) {
-        console.error('解析消息失败:', error)
-        streamCompleted = true
-        typewriter.cancel()
-        closeEventSource()
-        handleError(error, aiMessageIndex)
-      }
+  if (task.terminal) {
+    void finish(task)
+    return
+  }
+  const connect = () => {
+    if (disposed || !isGenerating.value) return
+    const base = request.defaults.baseURL || API_BASE_URL
+    const stream = new EventSource(
+      `${base}${tasksPath()}/${task.taskId}/events?after=${cursor}`,
+      { withCredentials: true },
+    )
+    source = stream
+    const retry = () => {
+      if (stream !== source) return
+      closeSubscription()
+      taskPhase.value = 'RECONNECTING'
+      retryTimer = setTimeout(connect, 2000)
     }
-
-    // 处理done事件
-    eventSource.addEventListener('done', function () {
-      if (streamCompleted) return
-
-      streamCompleted = true
+    stream.onerror = retry
+    stream.onopen = () => { taskPhase.value = task.phase }
+    stream.addEventListener('business-error', () => {
+      closeSubscription()
+      writer?.cancel()
+      taskNotice.value = '无法读取任务，请检查登录状态和访问权限。'
       isGenerating.value = false
-      fetchQuota()
-      typewriter.complete()
-      closeEventSource()
-
-      // 延迟更新预览，确保后端已完成处理
-      setTimeout(async () => {
-        await fetchAppInfo()
-        updatePreview()
-      }, 1000)
+      target.loading = false
     })
-    // 处理business-error事件（后端限流等错误）
-    eventSource.addEventListener('business-error', function (event: MessageEvent) {
-      if (streamCompleted) return
-
-      try {
-        const errorData = JSON.parse(event.data)
-        console.error('SSE业务错误事件:', errorData)
-
-        // 显示具体的错误信息
-        const errorMessage = errorData.message || '生成过程中出现错误'
-        messages.value[aiMessageIndex].content = `❌ ${errorMessage}`
-        messages.value[aiMessageIndex].loading = false
-        message.error(errorMessage)
-
-        streamCompleted = true
-        isGenerating.value = false
-        fetchQuota()
-        typewriter.cancel()
-        closeEventSource()
-      } catch (parseError) {
-        console.error('解析错误事件失败:', parseError, '原始数据:', event.data)
-        streamCompleted = true
-        typewriter.cancel()
-        closeEventSource()
-        handleError(new Error('服务器返回错误'), aiMessageIndex)
-      }
-    })
-
-    // 处理错误
-    eventSource.onerror = function () {
-      if (streamCompleted || !isGenerating.value) return
-      // 检查是否是正常的连接关闭
-      if (eventSource?.readyState === EventSource.CONNECTING) {
-        streamCompleted = true
-        isGenerating.value = false
-        fetchQuota()
-        typewriter.complete()
-        closeEventSource()
-
-        setTimeout(async () => {
-          await fetchAppInfo()
-          updatePreview()
-        }, 1000)
-      } else {
-        streamCompleted = true
-        typewriter.cancel()
-        closeEventSource()
-        handleError(new Error('SSE连接错误'), aiMessageIndex)
-      }
+    for (const name of ['snapshot', 'delta', 'terminal']) {
+      stream.addEventListener(name, (event) => {
+        if (stream !== source) return
+        const value: Task = JSON.parse((event as MessageEvent).data)
+        if (value.taskId !== task.taskId) return
+        const seq = Number(value.seq)
+        if (name === 'terminal') {
+          void finish(value)
+          return
+        }
+        if (name === 'delta' && seq <= cursor) return
+        if (name === 'delta' && seq !== cursor + 1) return retry()
+        cursor = seq
+        task.phase = taskPhase.value = value.phase
+        if (name === 'snapshot') {
+          writer?.cancel()
+          target.content = value.content
+          target.loading = !target.content
+          writer = makeWriter()
+          void nextTick(scrollToBottom)
+        } else if (value.content) {
+          writer?.enqueue(value.content)
+        }
+      })
     }
-  } catch (error) {
-    console.error('创建 EventSource 失败：', error)
-    typewriter.cancel()
-    closeEventSource()
-    handleError(error, aiMessageIndex)
+  }
+  connect()
+}
+
+const recoverTask = async () => {
+  const { data } = await request.get(`${tasksPath()}/latest`)
+  if (disposed) return true
+  if (data.code !== 0) {
+    taskNotice.value = '无法查询生成进度，请刷新重试。'
+    return true
+  }
+  const latest: Task | null = data.data
+  if (!latest) return false
+  if (latest.terminal) {
+    taskNotice.value = latest.reason || ''
+    if (latest.phase === 'COMPLETED') updatePreview()
+    if (latest.content && messages.value[messages.value.length - 1]?.type !== 'ai') {
+      messages.value.push({ type: 'ai', content: latest.content })
+    }
+  } else {
+    messages.value.push({ type: 'ai', content: '', loading: true })
+    showTask(latest, messages.value[messages.value.length - 1])
+  }
+  return true
+}
+
+const stopTask = async () => {
+  if (!taskId.value || stopping.value) return
+  stopping.value = true
+  try {
+    const { data } = await request.post(`${tasksPath()}/${taskId.value}/stop`)
+    if (data.code !== 0) throw new Error()
+  } catch {
+    stopping.value = false
+    message.error('停止请求失败，请重试')
   }
 }
 
-// 错误处理函数
-const handleError = (error: unknown, aiMessageIndex: number) => {
-  console.error('生成代码失败：', error)
-  messages.value[aiMessageIndex].content = '抱歉，生成过程中出现了错误，请重试。'
-  messages.value[aiMessageIndex].loading = false
-  message.error('生成失败，请重试')
+const generateCode = async (userMessage: string, aiMessageIndex: number, initial = false) => {
+  const target = messages.value[aiMessageIndex]
+  taskId.value = ''
+  taskNotice.value = ''
+  taskPhase.value = 'STARTING'
+  const requestKey = initial ? `initial-${appId.value}` :
+    Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')
+  const create = () => request.post(tasksPath(), { requestKey, message: userMessage })
+  try {
+    // A lost POST response may already have started the worker. Reuse its key.
+    const { data } = await create().catch(() => {
+      if (disposed) throw new Error('Page closed')
+      return create()
+    })
+    if (data.code === 0) return showTask(data.data, target)
+    if (data.code === 42903) {
+      const latest = await request.get(`${tasksPath()}/latest`)
+      if (latest.data.data && !latest.data.data.terminal) return showTask(latest.data.data, target)
+    }
+    target.content = data.message || '任务创建失败'
+  } catch {
+    target.content = '未能确认任务状态，请刷新页面恢复进度。'
+  }
+  target.loading = false
   isGenerating.value = false
-  fetchQuota()
+  void fetchQuota()
 }
 
 // 更新预览
@@ -824,10 +866,9 @@ onMounted(() => {
 
 // 清理资源
 onUnmounted(() => {
-  activeEventSources.forEach((eventSource) => eventSource.close())
-  activeEventSources.clear()
-  activeTypewriters.forEach((typewriter) => typewriter.cancel())
-  activeTypewriters.clear()
+  disposed = true
+  writer?.cancel()
+  closeSubscription()
 })
 </script>
 

@@ -90,3 +90,20 @@ create table if not exists ai_model_usage
     index idx_appId_createTime (appId, createTime),
     index idx_callType_status_createTime (callType, status, createTime)
 ) comment 'AI 模型工作流用量' collate = utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS generation_task (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    taskId CHAR(36) NOT NULL UNIQUE,
+    appId BIGINT NOT NULL,
+    userId BIGINT NOT NULL,
+    requestKey VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    activeApp BIGINT NULL UNIQUE,
+    phase VARCHAR(24) NOT NULL,
+    seq BIGINT NOT NULL DEFAULT 0,
+    snapshot MEDIUMTEXT NOT NULL,
+    reason VARCHAR(240),
+    createdAt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updatedAt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    UNIQUE KEY request_once(appId, userId, requestKey),
+    KEY latest_task(appId, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
