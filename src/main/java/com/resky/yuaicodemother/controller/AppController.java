@@ -1,8 +1,6 @@
 package com.resky.yuaicodemother.controller;
 
 import cn.hutool.core.bean.BeanUtil;
-import cn.hutool.core.util.StrUtil;
-import cn.hutool.json.JSONUtil;
 import com.mybatisflex.core.paginate.Page;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.resky.yuaicodemother.annotation.AuthCheck;
@@ -17,30 +15,21 @@ import com.resky.yuaicodemother.exception.ThrowUtils;
 import com.resky.yuaicodemother.model.dto.app.*;
 import com.resky.yuaicodemother.model.entity.User;
 import com.resky.yuaicodemother.model.vo.AppVO;
-import com.resky.yuaicodemother.ratelimiter.annotation.RateLimit;
-import com.resky.yuaicodemother.ratelimiter.enums.RateLimitType;
 import com.resky.yuaicodemother.service.ProjectDownloadService;
-import dev.langchain4j.service.IncompleteStreamException;
 import lombok.extern.slf4j.Slf4j;
 import com.resky.yuaicodemother.service.UserService;
-import com.resky.yuaicodemother.utils.ClientIpUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.http.MediaType;
-import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
 import com.resky.yuaicodemother.model.entity.App;
 import com.resky.yuaicodemother.service.AppService;
-import reactor.core.publisher.Flux;
-import reactor.core.publisher.Mono;
 
 import java.io.File;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
 /**
  * 应用 控制层。
@@ -75,52 +64,6 @@ public class AppController {
         User loginUser = userService.getLoginUser(request);
         Long appId = appService.createApp(appAddRequest, loginUser);
         return ResultUtils.success(appId);
-    }
-
-    /**
-     * 用户流式生成代码
-     *
-     * @param appId   应用 ID
-     * @param message 用户提示词
-     * @param request 请求
-     * @return 生成的代码
-     */
-    @GetMapping(value = "/chat/gen/code", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    @Operation(summary = "用户流式生成代码")
-    @RateLimit(limitType = RateLimitType.USER,rate = 5,rateInterval = 60,message = "AI 对话请求过于频繁，请稍后再试")
-    public Flux<ServerSentEvent<String>> chatToGenCode(@RequestParam Long appId, @RequestParam String message, HttpServletRequest request) {
-        // 参数校验
-        ThrowUtils.throwIf(appId == null, ErrorCode.PARAMS_ERROR, "应用 id 不能为空");
-        ThrowUtils.throwIf(message == null, ErrorCode.PARAMS_ERROR, "用户提示词不能为空");
-        // 获取当前登录用户
-        User loginUser = userService.getLoginUser(request);
-        // 调用服务生成代码（流式）
-        Flux<String> contextFlux = appService.chatToGenCode(appId, message, loginUser, ClientIpUtils.getClientIp(request));
-        // 转换为 ServerSentEvent格式
-        return contextFlux.map(chunk -> {
-            // 将内容包装成 json对象
-            Map<String, String> wrapper = Map.of("d", chunk);
-            String jsonData = JSONUtil.toJsonStr(wrapper);
-            return ServerSentEvent.<String>builder()
-                    .data(jsonData)
-                    .build();
-
-        }).onErrorResume(error -> {
-            // SSE 可能已经写过正文，此时不能再由全局处理器改写 HTTP 响应。
-            log.error("应用生成中断，appId={}", appId, error);
-            String reason = error instanceof IncompleteStreamException || error instanceof BusinessException
-                    ? error.getMessage() : "生成中断，请稍后重试。";
-            String data = JSONUtil.toJsonStr(Map.of("error", true,
-                    "code", ErrorCode.OPERATION_ERROR.getCode(), "message", reason));
-            return Mono.just(ServerSentEvent.<String>builder().event("business-error").data(data).build());
-        }).concatWith(Mono.just(
-                // 发送结束事件
-                ServerSentEvent.<String>builder()
-                        .event("done")
-                        .data("")
-                        .build()
-        ));
-
     }
 
     /**

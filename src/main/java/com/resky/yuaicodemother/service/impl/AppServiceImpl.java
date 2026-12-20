@@ -1,5 +1,6 @@
 package com.resky.yuaicodemother.service.impl;
 
+import com.resky.yuaicodemother.generation.GenerationRun;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.io.FileUtil;
@@ -8,7 +9,6 @@ import cn.hutool.core.util.StrUtil;
 import com.mybatisflex.core.query.QueryWrapper;
 import com.mybatisflex.spring.service.impl.ServiceImpl;
 import com.resky.yuaicodemother.ai.AiCodeGenAppNameService;
-import com.resky.yuaicodemother.ai.AiCodeGenAppNameServiceFactory;
 import com.resky.yuaicodemother.ai.AiCodeGenTypeRoutingService;
 import com.resky.yuaicodemother.ai.AiCodeGenTypeRoutingServiceFactory;
 import com.resky.yuaicodemother.constant.AppConstant;
@@ -28,7 +28,6 @@ import com.resky.yuaicodemother.model.entity.User;
 import com.resky.yuaicodemother.model.enums.ChatHistoryMessageTypeEnum;
 import com.resky.yuaicodemother.model.enums.CodeGenTypeEnum;
 import com.resky.yuaicodemother.model.enums.AppGenerationStatusEnum;
-import com.resky.yuaicodemother.model.enums.AiUsageCallTypeEnum;
 import com.resky.yuaicodemother.model.enums.AiUsageStatusEnum;
 import com.resky.yuaicodemother.model.vo.AppVO;
 import com.resky.yuaicodemother.model.vo.UserVO;
@@ -118,6 +117,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         // 必须先原子预占额度，再进行 AI 路由，避免额度不足时仍消耗路由 token
         AiCostReservation reservation = aiCostControlService.reserve(loginUser, appId, initial, clientIp);
         try {
+            if (GenerationRun.managed()) GenerationRun.current().bind(reservation);
+            GenerationRun.checkpoint();
             CodeGenTypeEnum codeGenTypeEnum = resolveCodeGenType(app, userMessage, loginUser);
             app.setGenerationStatus(AppGenerationStatusEnum.GENERATING.name());
             updateById(app);
@@ -127,31 +128,20 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
             Flux<String> codeStream = aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, codeGenTypeEnum, appId, reservation);
             // 7.使用 AI 生成应用名称
             if ("新应用".equals(app.getAppName())) {
-                Result<String> nameResult;
-                try {
-                    nameResult = aiCodeGenAppNameService.genAppName(userMessage);
-                } catch (RuntimeException error) {
-                    aiCostControlService.recordStandalone(loginUser, appId, AiUsageCallTypeEnum.APP_NAME,
-                            "routing-model", null, AiUsageStatusEnum.FAILED, error);
-                    throw error;
-                }
+                GenerationRun.checkpoint();
+                Result<String> nameResult = aiCodeGenAppNameService.genAppName(userMessage);
                 app.setAppName(nameResult.content());
-                aiCostControlService.recordStandalone(loginUser, appId, AiUsageCallTypeEnum.APP_NAME,
-                        "routing-model", nameResult.tokenUsage(), AiUsageStatusEnum.SUCCESS, null);
             }
             this.updateById(app);
             // 8. 收集 AI 响应内容并在完成后记录到对话历史
-            return streamHandlerExecutor.doExecute(codeStream, chatHistoryService, appId, loginUser, codeGenTypeEnum)
-                    .doOnComplete(() -> updateGenerationStatus(appId, reservation.isBudgetExceeded()
-                            ? AppGenerationStatusEnum.FAILED : AppGenerationStatusEnum.READY))
-                    .doOnError(error -> updateGenerationStatus(appId, AppGenerationStatusEnum.FAILED))
-                    .doOnCancel(() -> {
-                        aiCostControlService.fail(reservation, null, AiUsageStatusEnum.CANCELLED);
-                        updateGenerationStatus(appId, AppGenerationStatusEnum.FAILED);
-                    });
+            GenerationRun.checkpoint();
+            if (GenerationRun.managed()) GenerationRun.current().stage("GENERATING");
+            return streamHandlerExecutor.doExecute(codeStream, chatHistoryService, appId, loginUser, codeGenTypeEnum);
         } catch (RuntimeException error) {
-            aiCostControlService.fail(reservation, error, AiUsageStatusEnum.FAILED);
-            updateGenerationStatus(appId, AppGenerationStatusEnum.FAILED);
+            if (!GenerationRun.managed()) {
+                aiCostControlService.fail(reservation, error, AiUsageStatusEnum.FAILED);
+                updateGenerationStatus(appId, AppGenerationStatusEnum.FAILED);
+            }
             throw error;
         }
 
@@ -192,19 +182,10 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         }
         String routingPrompt = StrUtil.isNotBlank(app.getInitPrompt()) ? app.getInitPrompt() : userMessage;
         AiCodeGenTypeRoutingService routingService = aiCodeGenTypeRoutingServiceFactory.createAiCodeGenTypeRoutingService();
-        Result<CodeGenTypeEnum> routingResult;
-        try {
-            routingResult = routingService.routeCodeGenType(routingPrompt);
-        } catch (RuntimeException error) {
-            aiCostControlService.recordStandalone(loginUser, app.getId(), AiUsageCallTypeEnum.ROUTING,
-                    "routing-model", null, AiUsageStatusEnum.FAILED, error);
-            throw error;
-        }
+        Result<CodeGenTypeEnum> routingResult = routingService.routeCodeGenType(routingPrompt);
         CodeGenTypeEnum selectedType = routingResult.content();
         app.setCodeGenType(selectedType.getValue());
         updateById(app);
-        aiCostControlService.recordStandalone(loginUser, app.getId(), AiUsageCallTypeEnum.ROUTING,
-                "routing-model", routingResult.tokenUsage(), AiUsageStatusEnum.SUCCESS, null);
         return selectedType;
     }
 

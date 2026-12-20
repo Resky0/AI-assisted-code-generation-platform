@@ -1,5 +1,7 @@
 # AI-assisted-code-generation-platform
 
+> **升级前请阅读[生成任务升级说明](deploy/generation.md)。** 需要迁移任务表，前端和后端需一起更新。
+
 用自然语言生成 HTML 页面、多文件网站或 Vue 3 工程。你可以在对话中修改页面，在线预览，下载源码 ZIP，或发布为可分享的网页。发布后，后台会自动截图并将封面上传至腾讯云 COS。
 
 [Docker 快速启动](#快速启动) · [本地开发](#本地开发) · [分支与持续集成](#分支与持续集成) · [部署配置](deploy/README.md) · [贡献指南](CONTRIBUTING.md)
@@ -265,6 +267,7 @@ mysql -u root -p < sql/create_sql.sql
 - `app` 应用表
 - `chat_history` 对话历史表
 - `ai_model_usage` 模型调用与用量记录表
+- `generation_task` 后台任务、幂等键、进度快照和终态记录表
 
 ### 3. 配置后端
 
@@ -447,7 +450,10 @@ npm run openapi2ts
 ### 应用接口
 
 - `POST /app/add` 创建应用
-- `GET /app/chat/gen/code` 流式生成代码，返回 `text/event-stream`
+- `POST /app/{appId}/tasks` 创建任务，正文提供 `requestKey` 和 `message`
+- `GET /app/{appId}/tasks/latest` 恢复当前阶段与快照
+- `GET /app/{appId}/tasks/{id}/events?after=0` 订阅增量，支持 `Last-Event-ID`
+- `POST /app/{appId}/tasks/{id}/stop` 主动停止任务
 - `POST /app/deploy` 部署应用
 - `GET /app/download/{appId}` 下载应用代码
 - `POST /app/delete` 删除应用

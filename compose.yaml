@@ -16,7 +16,7 @@ services:
       - ./sql/create_sql.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
       # 通过业务账号和 TCP 查询实际业务表，避免在初始化中途报告就绪。
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u app -D yu_ai_code_mother -e 'SELECT 1 FROM ai_model_usage LIMIT 1'"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u app -D yu_ai_code_mother -e 'SELECT 1 FROM ai_model_usage LIMIT 1; SELECT 1 FROM generation_task LIMIT 1'"]
       interval: 5s
       timeout: 5s
       retries: 20

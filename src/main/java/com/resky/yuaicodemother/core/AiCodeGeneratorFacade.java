@@ -1,5 +1,6 @@
 package com.resky.yuaicodemother.core;
 
+import com.resky.yuaicodemother.generation.GenerationRun;
 import cn.hutool.json.JSONUtil;
 import com.resky.yuaicodemother.ai.AiCodeGeneratorService;
 import com.resky.yuaicodemother.ai.AiCodeGeneratorServiceFactory;
@@ -14,12 +15,10 @@ import com.resky.yuaicodemother.core.parser.CodeParserExecutor;
 import com.resky.yuaicodemother.core.saver.CodeFileSaverExecutor;
 import com.resky.yuaicodemother.exception.BusinessException;
 import com.resky.yuaicodemother.exception.ErrorCode;
-import com.resky.yuaicodemother.exception.AiBudgetExceededException;
 import com.resky.yuaicodemother.model.dto.aicost.AiCostReservation;
 import com.resky.yuaicodemother.model.enums.AiUsageStatusEnum;
 import com.resky.yuaicodemother.service.AiCostControlService;
 import com.resky.yuaicodemother.config.AiCostControlProperties;
-import dev.langchain4j.service.TokenStreamLimitException;
 import com.resky.yuaicodemother.model.enums.CodeGenTypeEnum;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.service.TokenStream;
@@ -145,23 +144,20 @@ public class AiCodeGeneratorFacade {
                     .maxToolRounds(reservation == null ? Integer.MAX_VALUE : reservation.getMaxToolRounds())
                     .maxDuration(costControlProperties.getMaxExecutionTime())
                     .onCompleteResponse((ChatResponse response) -> {
-                        // 异步构造 Vue 项目
-                        String projectPath = AppConstant.CODE_OUTPUT_ROOT_DIR + "/vue_project_" + appId;
-                        vueProjectBuilder.buildProjectAsync(projectPath);
-                        if (reservation != null) aiCostControlService.complete(reservation);
-                        sink.complete();
-                    })
-                    .onError((Throwable error) -> {
-                        if (reservation != null && (error instanceof AiBudgetExceededException || error instanceof TokenStreamLimitException)) {
-                            reservation.setBudgetExceeded(true);
-                            aiCostControlService.fail(reservation, error, AiUsageStatusEnum.BUDGET_EXCEEDED);
-                            sink.next(JSONUtil.toJsonStr(new AiResponseMessage("\n\n任务已达到本次额度上限，已保留当前生成结果。")));
+                        try {
+                            String path = AppConstant.CODE_OUTPUT_ROOT_DIR + "/vue_project_" + appId;
+                            if (GenerationRun.managed()) GenerationRun.current().stage("BUILDING");
+                            if (!vueProjectBuilder.buildProject(path)) {
+                                sink.error(new BusinessException(ErrorCode.OPERATION_ERROR, "Vue 构建失败"));
+                                return;
+                            }
+                            GenerationRun.checkpoint();
                             sink.complete();
-                        } else {
-                            if (reservation != null) aiCostControlService.fail(reservation, error, AiUsageStatusEnum.FAILED);
-                            sink.error(error);
+                        } catch (RuntimeException e) {
+                            sink.error(e);
                         }
                     })
+                    .onError(sink::error)
                     .start();
         });
     }
@@ -176,17 +172,7 @@ public class AiCodeGeneratorFacade {
                 .maxToolRounds(reservation == null ? Integer.MAX_VALUE : reservation.getMaxToolRounds())
                 .maxDuration(costControlProperties.getMaxExecutionTime())
                 .onCompleteResponse(response -> sink.complete())
-                .onError(error -> {
-                    if (reservation != null && (error instanceof AiBudgetExceededException
-                            || error instanceof TokenStreamLimitException)) {
-                        reservation.setBudgetExceeded(true);
-                        aiCostControlService.fail(reservation, error, AiUsageStatusEnum.BUDGET_EXCEEDED);
-                        sink.next("\n\n任务已达到本次额度上限，已停止继续生成。");
-                        sink.complete();
-                    } else {
-                        sink.error(error);
-                    }
-                })
+                .onError(sink::error)
                 .start());
     }
 
@@ -211,20 +197,22 @@ public class AiCodeGeneratorFacade {
                         return;
                     }
                     // 流式返回完成后保存代码
+                    GenerationRun.checkpoint();
                     try {
                         String completeCode = codeBuilder.toString();
                         Object parsedResult = CodeParserExecutor.executeParser(completeCode, codeGenType);
                         // 保存代码到文件
+                        GenerationRun.checkpoint();
                         File savedDir = CodeFileSaverExecutor.executeSaver(parsedResult, codeGenType, appId);
                         log.info("保存成功，路径为：" + savedDir.getAbsolutePath());
                     } catch (Exception e) {
-                        log.error("代码保存失败，appId={}", appId, e);
+                        log.error("代码保存失败，appId={} type={}", appId, e.getClass().getSimpleName());
                         throw new BusinessException(ErrorCode.OPERATION_ERROR, "生成结果保存失败，请重试");
                     }
-                    if (reservation != null) aiCostControlService.complete(reservation);
+                    if (!GenerationRun.managed() && reservation != null) aiCostControlService.complete(reservation);
                 })
                 .doOnError(error -> {
-                    if (reservation != null) aiCostControlService.fail(reservation, error, AiUsageStatusEnum.FAILED);
+                    if (!GenerationRun.managed() && reservation != null) aiCostControlService.fail(reservation, error, AiUsageStatusEnum.FAILED);
                 });
     }
 }

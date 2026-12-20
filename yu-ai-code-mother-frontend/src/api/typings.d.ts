@@ -135,10 +135,6 @@ declare namespace API {
     lastCreateTime?: string
   }
 
-  type chatToGenCodeParams = {
-    appId: number
-    message: string
-  }
 
   type DeleteRequest = {
     id?: number
