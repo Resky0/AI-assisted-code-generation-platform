@@ -1,5 +1,6 @@
 package com.resky.yuaicodemother.core.saver;
 
+import com.resky.yuaicodemother.generation.GenerationRun;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
 import com.resky.yuaicodemother.constant.AppConstant;
@@ -57,6 +58,7 @@ public abstract class CodeFileSaveTemplate<T> {
         String codeType = getCodeType().getValue();
         String uniqueDirName = StrUtil.format("{}_{}", codeType, appId);
         String dirPath = FILE_SAVE_ROOT_DIR + File.separator + uniqueDirName;
+        GenerationRun.checkpoint();
         FileUtil.mkdir(dirPath);
         return dirPath;
     }
@@ -71,6 +73,7 @@ public abstract class CodeFileSaveTemplate<T> {
     protected final void writeToFile(String dirPath, String filename, String content) {
         if (StrUtil.isNotBlank(content)) {
             String filePath = dirPath + File.separator + filename;
+            GenerationRun.checkpoint();
             FileUtil.writeString(content, filePath, StandardCharsets.UTF_8);
         }
     }

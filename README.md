@@ -389,10 +389,10 @@ npm run dev
 
 ### 后端
 
-在项目根目录复现 CI 的隔离测试和打包。完整测试套件中部分用例依赖数据库、Redis 或外部模型，运行前先确认测试环境与费用。
+在项目根目录执行下列命令。CI 提供一次性 Redis，本机需将 `P0_TEST_REDIS_PORT` 设为本机一次性空 Redis 的映射端口，否则只跳过预算并发测试。切勿指向业务实例。完整测试套件中部分用例依赖数据库、Redis 或外部模型，运行前先确认测试环境与费用。
 
 ```bash
-mvn -B -ntp -DfailIfNoTests=true -Dtest=AiCostControlServiceImplTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest clean package
+mvn -B -ntp -DfailIfNoTests=true -Dtest=AiCostControlServiceImplTest,AppCoverAddressTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest,FlashGenerationTest,FreeModelClientTest,GenerationTasksTest,RedisBudgetTest clean package
 ```
 
 ### 前端

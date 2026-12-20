@@ -1,5 +1,6 @@
 package com.resky.yuaicodemother.ai.tools;
 
+import com.resky.yuaicodemother.generation.GenerationRun;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.json.JSONObject;
 import com.resky.yuaicodemother.constant.AppConstant;
@@ -58,9 +59,11 @@ public class FileWriteTool extends BaseTool {
             // 创建父目录（如果不存在）
             Path parentDir = path.getParent();
             if (parentDir != null) {
+                GenerationRun.checkpoint();
                 Files.createDirectories(parentDir);
             }
             // 写入文件内容
+            GenerationRun.checkpoint();
             Files.write(path, content.getBytes(),
                     StandardOpenOption.CREATE,
                     StandardOpenOption.TRUNCATE_EXISTING);

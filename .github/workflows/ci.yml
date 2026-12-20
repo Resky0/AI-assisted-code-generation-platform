@@ -43,6 +43,12 @@ jobs:
     name: Java 21 / Unit tests and package
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379/tcp
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 12
     steps:
       - uses: actions/checkout@v6
         with:
@@ -54,9 +60,11 @@ jobs:
           cache: maven
       # Other suites use live AI, storage or database services.
       - name: Run isolated tests and package the application
+        env:
+          P0_TEST_REDIS_PORT: ${{ job.services.redis.ports[6379] }}
         run: |
           mvn -B -ntp -DfailIfNoTests=true \
-            -Dtest=AiCostControlServiceImplTest,AppCoverAddressTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest \
+            -Dtest=AiCostControlServiceImplTest,AppCoverAddressTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest,FlashGenerationTest,FreeModelClientTest,GenerationTasksTest,RedisBudgetTest \
             clean package
           test -s target/*.jar
 

@@ -22,6 +22,11 @@ public class AiCostReservation {
     private long outputTokens;
     private long totalTokens;
     private int toolRounds;
-    private boolean finished;
+    private volatile boolean finished;
+    private boolean metered;
+    private boolean dispatched;
+    private boolean pendingUsage;
+    private long unverifiedTokens;
+    private String selectedModel;
     private boolean budgetExceeded;
 }
