@@ -1,5 +1,7 @@
 package com.resky.yuaicodemother.config;
 
+import com.resky.yuaicodemother.generation.FreeModelClient;
+import com.resky.yuaicodemother.generation.FreeModels.Scene;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.model.openai.OpenAiStreamingChatModel;
 import lombok.Data;
@@ -12,6 +14,9 @@ import org.springframework.context.annotation.Scope;
 @ConfigurationProperties(prefix = "langchain4j.open-ai.reasoning-streaming-chat-model")
 @Data
 public class ReasoningStreamingChatModelConfig {
+
+    @jakarta.annotation.Resource
+    private FreeModelClient freeModelClient;
 
     private String baseUrl;
 
@@ -31,13 +36,14 @@ public class ReasoningStreamingChatModelConfig {
     @Scope("prototype")
     public StreamingChatModel reasoningStreamingChatModelPrototype() {
         return OpenAiStreamingChatModel.builder()
+                .httpClientBuilder(freeModelClient.forScene(Scene.VUE))
                 .apiKey(apiKey)
                 .baseUrl(baseUrl)
                 .modelName(modelName)
                 .maxTokens(Math.min(maxTokens == null ? 8192 : maxTokens, 8192))
                 .temperature(temperature)
-                .logRequests(logRequests)
-                .logResponses(logResponses)
+                .logRequests(false)
+                .logResponses(false)
                 .build();
     }
 }

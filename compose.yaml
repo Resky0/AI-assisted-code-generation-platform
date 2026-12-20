@@ -16,7 +16,7 @@ services:
       - ./sql/create_sql.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     healthcheck:
       # 通过业务账号和 TCP 查询实际业务表，避免在初始化中途报告就绪。
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u app -D yu_ai_code_mother -e 'SELECT 1 FROM ai_model_usage LIMIT 1'"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u app -D yu_ai_code_mother -e 'SELECT 1 FROM ai_model_usage LIMIT 1; SELECT 1 FROM generation_task LIMIT 1'"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -52,7 +52,8 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD}
       REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
-      AI_BASE_URL: ${AI_BASE_URL:-https://api.deepseek.com}
+      AI_BASE_URL: ${AI_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      AI_FREE_POOL_FILE: /app/config/models/free-models.json
       AI_API_KEY: ${AI_API_KEY:?set AI_API_KEY}
       AI_MODEL: ${AI_MODEL:-deepseek-v4-flash}
       AI_REASONING_MODEL: ${AI_REASONING_MODEL:-${AI_MODEL:-deepseek-v4-flash}}
@@ -65,6 +66,7 @@ services:
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
     volumes:
       - ./deploy/application.yml:/app/config/application.yml:ro
+      - ./deploy/models:/app/config/models:ro
       - code_output:/app/tmp/code_output
       - code_deploy:/app/tmp/code_deploy
     healthcheck:

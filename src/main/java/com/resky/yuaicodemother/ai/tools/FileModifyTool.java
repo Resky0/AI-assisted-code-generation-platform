@@ -1,5 +1,6 @@
 package com.resky.yuaicodemother.ai.tools;
 
+import com.resky.yuaicodemother.generation.GenerationRun;
 import cn.hutool.json.JSONObject;
 import com.resky.yuaicodemother.constant.AppConstant;
 import dev.langchain4j.agent.tool.P;
@@ -50,12 +51,12 @@ public class FileModifyTool extends BaseTool {
             if (originalContent.equals(modifiedContent)) {
                 return "信息：替换后文件内容未发生变化 - " + relativeFilePath;
             }
+            GenerationRun.checkpoint();
             Files.writeString(path, modifiedContent, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-            log.info("成功修改文件: {}", path.toAbsolutePath());
             return "文件修改成功: " + relativeFilePath;
         } catch (IOException e) {
             String errorMessage = "修改文件失败: " + relativeFilePath + ", 错误: " + e.getMessage();
-            log.error(errorMessage, e);
+            log.error("Tool failed type={}", e.getClass().getSimpleName());
             return errorMessage;
         }
     }

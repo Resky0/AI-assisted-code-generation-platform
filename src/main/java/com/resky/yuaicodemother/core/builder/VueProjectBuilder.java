@@ -1,6 +1,8 @@
 package com.resky.yuaicodemother.core.builder;
 
-import cn.hutool.core.util.RuntimeUtil;
+import com.resky.yuaicodemother.generation.GenerationRun;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -64,32 +66,38 @@ public class VueProjectBuilder {
      * @return 是否执行成功
      */
     private boolean executeCommand(File workingDir, String command, int timeoutSeconds) {
+        GenerationRun run = GenerationRun.managed() ? GenerationRun.current() : null;
+        Process process = null;
         try {
-            log.info("在目录 {} 中执行命令: {}", workingDir.getAbsolutePath(), command);
-            Process process = RuntimeUtil.exec(
-                    null,
-                    workingDir,
-                    command.split("\\s+") // 命令分割为数组
-            );
-            // 等待进程完成，设置超时
-            boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-            if (!finished) {
-                log.error("命令执行超时（{}秒），强制终止进程", timeoutSeconds);
-                process.destroyForcibly();
+            ProcessBuilder builder = new ProcessBuilder(command.split("\\s+")).directory(workingDir)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD);
+            // Generated builds must not inherit API keys from Spring's environment.
+            builder.environment().keySet().removeIf(k -> !k.matches("(?i)PATH|HOME|USERPROFILE|TEMP|TMP|SystemRoot|NODE_OPTIONS|NPM_CONFIG_(AUDIT|FUND|REGISTRY)"));
+            process = run == null ? builder.start() : run.launch(() -> {
+                try { return builder.start(); }
+                catch (IOException e) { throw new UncheckedIOException(e); }
+            }, VueProjectBuilder::terminate);
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                terminate(process);
                 return false;
             }
-            int exitCode = process.exitValue();
-            if (exitCode == 0) {
-                log.info("命令执行成功: {}", command);
-                return true;
-            } else {
-                log.error("命令执行失败，退出码: {}", exitCode);
-                return false;
-            }
-        } catch (Exception e) {
-            log.error("执行命令失败: {}, 错误信息: {}", command, e.getMessage());
+            GenerationRun.checkpoint();
+            return process.exitValue() == 0;
+        } catch (InterruptedException e) {
+            if (process != null) terminate(process);
+            Thread.currentThread().interrupt();
             return false;
+        } catch (IOException | UncheckedIOException e) {
+            log.error("Build start failed type={}", e.getClass().getSimpleName());
+            return false;
+        } finally {
+            if (run != null) run.detach();
         }
+    }
+
+    private static void terminate(Process process) {
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
     }
 
     /**
@@ -123,7 +131,7 @@ public class VueProjectBuilder {
         }
         // 验证 dist 目录是否生成
         File distDir = new File(projectDir, "dist");
-        if (!distDir.exists()) {
+        if (!new File(distDir, "index.html").isFile()) {
             log.error("构建完成但 dist 目录未生成: {}", distDir.getAbsolutePath());
             return false;
         }

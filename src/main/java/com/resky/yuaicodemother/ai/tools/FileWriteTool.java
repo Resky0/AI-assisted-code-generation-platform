@@ -1,5 +1,6 @@
 package com.resky.yuaicodemother.ai.tools;
 
+import com.resky.yuaicodemother.generation.GenerationRun;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.json.JSONObject;
 import com.resky.yuaicodemother.constant.AppConstant;
@@ -58,18 +59,19 @@ public class FileWriteTool extends BaseTool {
             // 创建父目录（如果不存在）
             Path parentDir = path.getParent();
             if (parentDir != null) {
+                GenerationRun.checkpoint();
                 Files.createDirectories(parentDir);
             }
             // 写入文件内容
+            GenerationRun.checkpoint();
             Files.write(path, content.getBytes(),
                     StandardOpenOption.CREATE,
                     StandardOpenOption.TRUNCATE_EXISTING);
-            log.info("成功写入文件: {}", path.toAbsolutePath());
             // 注意要返回相对路径，不能让 AI 把文件绝对路径返回给用户
             return "文件写入成功: " + relativeFilePath;
         } catch (IOException e) {
             String errorMessage = "文件写入失败: " + relativeFilePath + ", 错误: " + e.getMessage();
-            log.error(errorMessage, e);
+            log.error("Tool failed type={}", e.getClass().getSimpleName());
             return errorMessage;
         }
     }
@@ -99,4 +101,3 @@ public class FileWriteTool extends BaseTool {
 
 
 }
-

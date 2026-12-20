@@ -1,5 +1,7 @@
 # AI-assisted-code-generation-platform
 
+> **升级前请阅读[生成任务升级说明](deploy/generation.md)。** 需要迁移任务表，前端和后端需一起更新。
+
 用自然语言生成 HTML 页面、多文件网站或 Vue 3 工程。你可以在对话中修改页面，在线预览，下载源码 ZIP，或发布为可分享的网页。发布后，后台会自动截图并将封面上传至腾讯云 COS。
 
 [Docker 快速启动](#快速启动) · [本地开发](#本地开发) · [分支与持续集成](#分支与持续集成) · [部署配置](deploy/README.md) · [贡献指南](CONTRIBUTING.md)
@@ -32,7 +34,7 @@ test -f deploy/.env || (umask 077 && cp deploy/.env.example deploy/.env)
 | 配置项 | 用途 |
 | --- | --- |
 | `MYSQL_ROOT_PASSWORD`、`MYSQL_PASSWORD`、`REDIS_PASSWORD` | 分别设置三个独立的随机密码。 |
-| `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`、`AI_REASONING_MODEL` | 填写密钥，核对接口地址及模型名称。生成 Vue 工程前确认推理模型有可用额度。 |
+| `AI_API_KEY`、`AI_BASE_URL`、`AI_MODEL`、`AI_REASONING_MODEL` | 使用百炼北京兼容接口，配置 [免费白名单](deploy/free-models.md)。仅设置模型名称不会授权调用。 |
 | `PUBLIC_ORIGIN` | 填写浏览器实际访问的站点地址，包含协议和必要端口，末尾不加斜杠。通过域名发布时应与反向代理的站点域名一致。 |
 | `COS_*` | 需要自动封面时配置存储桶、地域、访问域名和上传凭据。 |
 
@@ -265,6 +267,7 @@ mysql -u root -p < sql/create_sql.sql
 - `app` 应用表
 - `chat_history` 对话历史表
 - `ai_model_usage` 模型调用与用量记录表
+- `generation_task` 后台任务、幂等键、进度快照和终态记录表
 
 ### 3. 配置后端
 
@@ -389,10 +392,10 @@ npm run dev
 
 ### 后端
 
-在项目根目录复现 CI 的隔离测试和打包。完整测试套件中部分用例依赖数据库、Redis 或外部模型，运行前先确认测试环境与费用。
+在项目根目录执行下列命令。CI 提供一次性 Redis，本机需将 `P0_TEST_REDIS_PORT` 设为本机一次性空 Redis 的映射端口，否则只跳过预算并发测试。切勿指向业务实例。完整测试套件中部分用例依赖数据库、Redis 或外部模型，运行前先确认测试环境与费用。
 
 ```bash
-mvn -B -ntp -DfailIfNoTests=true -Dtest=AiCostControlServiceImplTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest clean package
+mvn -B -ntp -DfailIfNoTests=true -Dtest=AiCostControlServiceImplTest,AppCoverAddressTest,AppServiceRoutingDeferralTest,ChatHistoryServiceImplTest,StreamHandlerLongMessageTest,TokenStreamLimitPolicyTest,FlashGenerationTest,FreeModelClientTest,GenerationTasksTest,RedisBudgetTest clean package
 ```
 
 ### 前端
@@ -447,7 +450,10 @@ npm run openapi2ts
 ### 应用接口
 
 - `POST /app/add` 创建应用
-- `GET /app/chat/gen/code` 流式生成代码，返回 `text/event-stream`
+- `POST /app/{appId}/tasks` 创建任务，正文提供 `requestKey` 和 `message`
+- `GET /app/{appId}/tasks/latest` 恢复当前阶段与快照
+- `GET /app/{appId}/tasks/{id}/events?after=0` 订阅增量，支持 `Last-Event-ID`
+- `POST /app/{appId}/tasks/{id}/stop` 主动停止任务
 - `POST /app/deploy` 部署应用
 - `GET /app/download/{appId}` 下载应用代码
 - `POST /app/delete` 删除应用

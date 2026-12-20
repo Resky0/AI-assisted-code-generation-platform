@@ -1,5 +1,6 @@
 package com.resky.yuaicodemother.ai.tools;
 
+import com.resky.yuaicodemother.generation.GenerationRun;
 import cn.hutool.json.JSONObject;
 import com.resky.yuaicodemother.constant.AppConstant;
 import dev.langchain4j.agent.tool.P;
@@ -45,12 +46,12 @@ public class FileDeleteTool extends BaseTool {
             if (isImportantFile(fileName)) {
                 return "错误：不允许删除重要文件 - " + fileName;
             }
+            GenerationRun.checkpoint();
             Files.delete(path);
-            log.info("成功删除文件: {}", path.toAbsolutePath());
             return "文件删除成功: " + relativeFilePath;
         } catch (IOException e) {
             String errorMessage = "删除文件失败: " + relativeFilePath + ", 错误: " + e.getMessage();
-            log.error(errorMessage, e);
+            log.error("Tool failed type={}", e.getClass().getSimpleName());
             return errorMessage;
         }
     }

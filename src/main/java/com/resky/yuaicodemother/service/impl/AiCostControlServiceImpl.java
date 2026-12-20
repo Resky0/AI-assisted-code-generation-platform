@@ -43,6 +43,26 @@ public class AiCostControlServiceImpl implements AiCostControlService {
             redis.call('EXPIRE', KEYS[1], ARGV[2])
             return current
             """, Long.class);
+    // Projected usage includes concurrent holds. A single Redis command checks both
+    // budgets and reserves input plus only the output that can still fit.
+    private static final DefaultRedisScript<Long> HOLD_SCRIPT = new DefaultRedisScript<>("""
+            local available = tonumber(ARGV[1])
+            if ARGV[7] == '1' then
+              available = math.min(available, tonumber(ARGV[4]) - tonumber(redis.call('GET', KEYS[2]) or '0'))
+              if ARGV[5] == '0' then
+                available = math.min(available, tonumber(ARGV[3]) - tonumber(redis.call('GET', KEYS[1]) or '0'))
+              end
+            end
+            if available <= tonumber(ARGV[2]) then return -1 end
+            if ARGV[5] == '0' then
+              redis.call('INCRBY', KEYS[1], available)
+              redis.call('EXPIRE', KEYS[1], ARGV[6])
+            end
+            redis.call('INCRBY', KEYS[2], available)
+            redis.call('EXPIRE', KEYS[2], ARGV[6])
+            return available
+            """, Long.class);
+
     private static final DefaultRedisScript<Long> TOKEN_SCRIPT = new DefaultRedisScript<>("""
             local userCurrent = tonumber(redis.call('GET', KEYS[1]) or '0')
             local globalCurrent = tonumber(redis.call('GET', KEYS[2]) or '0')
@@ -112,7 +132,7 @@ public class AiCostControlServiceImpl implements AiCostControlService {
         } catch (Exception e) {
             refundCount(reservation.getRequestCountKey());
             releasePermits(reservation);
-            log.error("Redis cost control unavailable", e);
+            log.error("Redis cost control unavailable type={}", e.getClass().getSimpleName());
             throw new BusinessException(ErrorCode.AI_BUSY, "AI quota service unavailable, please try again later");
         }
     }
@@ -131,8 +151,67 @@ public class AiCostControlServiceImpl implements AiCostControlService {
     }
 
     @Override
+    public Hold hold(AiCostReservation r, long input, int output) {
+        long amount = Math.min(input + output, r.getMaxTokens() - r.getTotalTokens() - r.getUnverifiedTokens());
+        if (r.isFinished() || input < 0 || amount <= input) throw new AiBudgetExceededException("本次 Token 预算不足");
+        String user = key("tokens:user:" + r.getUserId());
+        String global = key("tokens:global");
+        if (properties.isEnabled()) {
+            Long reserved = redisTemplate.execute(HOLD_SCRIPT, List.of(user, global),
+                    Long.toString(amount), Long.toString(input), Long.toString(properties.getUserTokensPerDay()),
+                    Long.toString(properties.getGlobalTokensPerDay()), r.isAdmin() ? "1" : "0",
+                    Long.toString(properties.getKeyTtl().toSeconds()), properties.isEnforcementEnabled() ? "1" : "0");
+            if (reserved == null || reserved <= input) throw new AiBudgetExceededException("今日 Token 预算不足");
+            amount = reserved;
+        }
+        r.setMetered(true);
+        return new Hold(input, Math.toIntExact(amount - input), user, global);
+    }
+
+    @Override
+    public synchronized void settle(AiCostReservation r, Hold hold, TokenUsage usage) {
+        if (r.isFinished()) return;
+        if (usage == null || usage.totalTokenCount() == null) {
+            // The supplier may have consumed tokens even if the last SSE frame was lost.
+            r.setPendingUsage(true);
+            r.setUnverifiedTokens(r.getUnverifiedTokens() + hold.amount());
+            return;
+        }
+        long actual = usage.totalTokenCount();
+        r.setInputTokens(r.getInputTokens() + value(usage.inputTokenCount()));
+        r.setOutputTokens(r.getOutputTokens() + value(usage.outputTokenCount()));
+        r.setTotalTokens(r.getTotalTokens() + actual);
+        long delta = actual - hold.amount();
+        if (properties.isEnabled() && delta != 0) {
+            try {
+                Long result = redisTemplate.execute(TOKEN_SCRIPT, List.of(hold.userKey(), hold.globalKey()),
+                        Long.toString(delta), Long.toString(properties.getUserTokensPerDay()),
+                        Long.toString(properties.getGlobalTokensPerDay()), r.isAdmin() ? "1" : "0",
+                        Long.toString(properties.getKeyTtl().toSeconds()), properties.isEnforcementEnabled() ? "1" : "0");
+                if (result == null || result < 0) r.setBudgetExceeded(true);
+            } catch (RuntimeException unavailable) {
+                r.setPendingUsage(true);
+                throw new AiBudgetExceededException("额度服务暂不可用");
+            }
+        }
+        updateRunningUsage(r);
+        if (delta > 0 || r.isBudgetExceeded() || r.getTotalTokens() > r.getMaxTokens()) {
+            r.setBudgetExceeded(true);
+            throw new AiBudgetExceededException("Token 预算已用完");
+        }
+    }
+
+    @Override
     public synchronized void reportUsage(AiCostReservation reservation, TokenUsage usage, int toolRounds) {
+        if (reservation.isFinished()) return;
         reservation.setToolRounds(Math.max(reservation.getToolRounds(), toolRounds));
+        if (reservation.isMetered()) {
+            if (toolRounds > 0 && reservation.getTotalTokens() + reservation.getUnverifiedTokens() >= reservation.getMaxTokens()) {
+                reservation.setBudgetExceeded(true);
+                throw new AiBudgetExceededException("任务额度已用完，已阻止后续工具执行");
+            }
+            return;
+        }
         if (usage == null) return;
         long cumulative = value(usage.totalTokenCount());
         long delta = Math.max(0, cumulative - reservation.getTotalTokens());
@@ -177,7 +256,7 @@ public class AiCostControlServiceImpl implements AiCostControlService {
     private synchronized void finish(AiCostReservation reservation, AiUsageStatusEnum status, Throwable error) {
         if (reservation == null || reservation.isFinished()) return;
         reservation.setFinished(true);
-        if (reservation.getTotalTokens() == 0) refundCount(reservation.getRequestCountKey());
+        if (!reservation.isDispatched() && !reservation.isPendingUsage() && reservation.getTotalTokens() == 0) refundCount(reservation.getRequestCountKey());
         releasePermits(reservation);
         AiModelUsage update = new AiModelUsage();
         update.setInputTokens(reservation.getInputTokens());
@@ -185,8 +264,9 @@ public class AiCostControlServiceImpl implements AiCostControlService {
         update.setTotalTokens(reservation.getTotalTokens());
         update.setToolRounds(reservation.getToolRounds());
         update.setStatus(status.name());
-        update.setUsageSource(reservation.getTotalTokens() > 0 ? AiUsageSourceEnum.PROVIDER.name() : AiUsageSourceEnum.UNAVAILABLE.name());
-        update.setErrorMessage(error == null ? null : abbreviate(error.getMessage()));
+        if (reservation.getSelectedModel() != null) update.setModelName(reservation.getSelectedModel());
+        update.setUsageSource(reservation.isPendingUsage() ? AiUsageSourceEnum.PENDING.name() : reservation.getTotalTokens() > 0 ? AiUsageSourceEnum.PROVIDER.name() : AiUsageSourceEnum.UNAVAILABLE.name());
+        update.setErrorMessage(error == null ? null : error.getClass().getSimpleName());
         update.setFinishedTime(LocalDateTime.now());
         update.setLatencyMs(Duration.between(reservation.getStartedAt(), Instant.now()).toMillis());
         safeUpdateByTrace(reservation.getTraceId(), update);
@@ -207,7 +287,7 @@ public class AiCostControlServiceImpl implements AiCostControlService {
         record.setToolRounds(0);
         record.setStatus(status.name());
         record.setUsageSource(usage == null ? AiUsageSourceEnum.UNAVAILABLE.name() : AiUsageSourceEnum.PROVIDER.name());
-        record.setErrorMessage(error == null ? null : abbreviate(error.getMessage()));
+        record.setErrorMessage(error == null ? null : error.getClass().getSimpleName());
         record.setStartedTime(LocalDateTime.now());
         record.setFinishedTime(LocalDateTime.now());
         record.setLatencyMs(0L);
@@ -234,7 +314,7 @@ public class AiCostControlServiceImpl implements AiCostControlService {
                 costError = new BusinessException(ErrorCode.AI_BUSY, record.getErrorMessage());
             }
         }
-        try { usageService.save(record); } catch (Exception e) { log.warn("Unable to save AI usage audit", e); }
+        try { usageService.save(record); } catch (Exception e) { log.warn("Unable to save AI usage audit"); }
         if (costError != null) throw costError;
     }
 
@@ -303,7 +383,7 @@ public class AiCostControlServiceImpl implements AiCostControlService {
         record.setInputTokens(0L); record.setOutputTokens(0L); record.setTotalTokens(0L); record.setToolRounds(0);
         record.setStatus(AiUsageStatusEnum.RUNNING.name()); record.setUsageSource(AiUsageSourceEnum.UNAVAILABLE.name());
         record.setStartedTime(LocalDateTime.now());
-        try { usageService.save(record); } catch (Exception e) { log.warn("Unable to save AI usage audit", e); }
+        try { usageService.save(record); } catch (Exception e) { log.warn("Unable to save AI usage audit"); }
     }
 
     private void updateRunningUsage(AiCostReservation r) {
@@ -315,7 +395,7 @@ public class AiCostControlServiceImpl implements AiCostControlService {
 
     private void safeUpdateByTrace(String traceId, AiModelUsage update) {
         try { usageService.update(update, com.mybatisflex.core.query.QueryWrapper.create().eq("traceId", traceId)); }
-        catch (Exception e) { log.warn("Unable to update AI usage audit trace={}", traceId, e); }
+        catch (Exception e) { log.warn("Unable to update AI usage audit trace={}", traceId); }
     }
 
     private void releasePermits(AiCostReservation r) {
@@ -338,5 +418,4 @@ public class AiCostControlServiceImpl implements AiCostControlService {
     private static long value(Integer value) { return value == null ? 0 : value.longValue(); }
     private static long number(String value) { return value == null ? 0 : Long.parseLong(value); }
     private static int remaining(int limit, long used) { return (int) Math.max(0, limit - used); }
-    private static String abbreviate(String value) { return value == null ? null : value.substring(0, Math.min(1000, value.length())); }
 }

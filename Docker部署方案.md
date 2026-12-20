@@ -257,7 +257,7 @@ VITE_API_BASE_URL=/api
 | `https://aicode.example.com/` | 前端 Vue 页面 |
 | `/user/login` | Vue Router 页面，直接刷新也应正常 |
 | `/api/user/login` | 转发给 Spring Boot |
-| `/api/app/chat/gen/code` | SSE 流式生成接口 |
+| `/api/app/{appId}/tasks` | POST 创建后台任务，GET `/{id}/events` 单独订阅 SSE。详见 [升级说明](deploy/generation.md) |
 | `/api/static/xxx/` | 后端读取生成源码，提供预览 |
 | `/dist/ABC123/` | Nginx 读取用户已发布的网站 |
 
