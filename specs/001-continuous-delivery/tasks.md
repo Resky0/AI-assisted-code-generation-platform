@@ -6,7 +6,7 @@ description: "AI 代码生成平台持续交付开发任务、依赖和验收依
 
 **输入** [需求规格](spec.md) · [技术方案](plan.md) · [技术调研](research.md) · [数据模型](data-model.md) · [隔离验证指南](quickstart.md) · [项目章程](../../.specify/memory/constitution.md)
 
-**交付边界** 主需求 [#31](https://github.com/Resky0/AI-assisted-code-generation-platform/issues/31) 已关联。T001～T020 已完成[本地验证](../../deploy/cd/README.md)，并在独立仓库通过 [Actions、GHCR 和不可变 Release 的首次发布与同提交补发验收](../../deploy/cd/acceptance.md)。T021 起尚未实施。正式发布、变更仓库权限、生产试连、首次接管、上线和数据恢复均不由本清单授权。
+**交付边界** 主需求 [#31](https://github.com/Resky0/AI-assisted-code-generation-platform/issues/31) 已关联。T001～T020 已完成[本地验证](../../deploy/cd/README.md)，并在独立仓库通过 [Actions、GHCR 和不可变 Release 的首次发布与同提交补发验收](../../deploy/cd/acceptance.md)。T021～T033 已完成本地实现与隔离 T02 演练，GitHub Environments、跨仓库 App 令牌与测试主机跨系统验收待授权。T034 起尚未实施。正式发布、变更仓库权限、生产试连、首次接管、上线和数据恢复均不由本清单授权。
 
 ## 阅读与执行规则
 
@@ -74,25 +74,25 @@ description: "AI 代码生成平台持续交付开发任务、依赖和验收依
 
 ### 先定义授权测试
 
-- [ ] T021 [P] [US2] 在 `.github/ci/test_cd_approval.py` 编写环境审批契约测试，覆盖审批人冒用、拒绝、连接前、切换前后及放行后的撤销、过期、旧运行重跑与目标内容变化。（前置 T008） **验收** 缺数据范围、团队自批、未启用个人模式或审批策略未知均拒绝。未批准零生产连接和生产凭据读取，撤销后不得开始未授权动作。覆盖 T02-A～F 的跨仓库授权、故障例外、三方摘要向量及独立归档绑定。
-- [ ] T022 [P] [US2] 在 `.github/ci/cd_lab/t02.py` 模拟错误主机密钥、伪造身份、跨职责写入、基线往返变化、双申请并发与敏感标记。（前置 T008） **验收** 身份异常不执行，同环境最多一项进入变更，日志与归档无泄漏。主机读证据凭据不得写仓库或包，证据失效、读取失败、归档替换均拒绝。分开模拟预审、执行和主机凭据，断权或过期且无法续期时不使用缓存。
+- [X] T021 [P] [US2] 在 `.github/ci/test_cd_approval.py` 编写环境审批契约测试，覆盖审批人冒用、拒绝、连接前、切换前后及放行后的撤销、过期、旧运行重跑与目标内容变化。（前置 T008） **验收** 缺数据范围、团队自批、未启用个人模式或审批策略未知均拒绝。未批准零生产连接和生产凭据读取，撤销后不得开始未授权动作。覆盖 T02-A～F 的跨仓库授权、故障例外、三方摘要向量及独立归档绑定。
+- [X] T022 [P] [US2] 在 `.github/ci/cd_lab/t02.py` 模拟错误主机密钥、伪造身份、跨职责写入、基线往返变化、双申请并发与敏感标记。（前置 T008） **验收** 身份异常不执行，同环境最多一项进入变更，日志与归档无泄漏。主机读证据凭据不得写仓库或包，证据失效、读取失败、归档替换均拒绝。分开模拟预审、执行和主机凭据，断权或过期且无法续期时不使用缓存。
 
 ### 审批和申请
 
-- [ ] T023 [P] [US2] 在 `deploy/cd/baseline.py` 实现主机基线、脱敏导出和版本与代次联合比较。（前置 T021、T022） **验收** 拒绝缺失、未结或已漂移的基线，A→B→A 后旧申请失效。 字段依据 [data-model.md](data-model.md#1-记录及归属) 的 `Baseline.环境`、`Baseline.主机别名`、`Baseline.主机公钥版本`、`Baseline.单调递增代次`、`Baseline.稳定版本`、`Baseline.配置引用`、`Baseline.数据库版本`、`Baseline.卷映射指纹`、`Baseline.最近健康证明`、`Baseline.最后操作号`、`Baseline.schemaVersion`、`Baseline.创建时间`、`Baseline.来源标识`。
-- [ ] T024 [P] [US2] 在 `deploy/cd/request.py` 按模型第 5 节使用固定版本的 RFC 8785 实现生成规范化申请及审批展示摘要，校验操作范围、回退许可、维护窗口与目标清单。（前置 T021、T022） **验收** 内容相同摘要稳定，目标、配置、模式或范围改变后原摘要无效，环境、表或卷、记录范围、读写方式、用户影响、恢复措施缺一即拒绝，禁止任意路径及主机参数。三方命中独立预期向量，排除摘要自身，归档 ID 单独核验。 字段依据 [data-model.md](data-model.md#1-记录及归属) 的 `Request.requestId`、`Request.发起人`、`Request.动作`、`Request.目标环境`、`Request.预期基线及代次`、`Request.目标清单摘要`、`Request.允许恢复的版本`、`Request.配置标识`、`Request.数据操作清单`、`Request.审批模式`、`Request.审批策略版本`、`Request.故障说明引用`、`Request.允许豁免的业务检查`、`Request.维护窗口`、`Request.摘要规则版本`、`Request.维护影响`、`Request.过期时间`、`Request.申请摘要`、`Request.schemaVersion`、`Request.创建时间`、`Request.来源标识`。
-- [ ] T025 [P] [US2] 在 `deploy/cd/review.py` 分别验证环境审核历史和受保护的撤销记录，区分团队与显式启用的个人模式。（前置 T021、T022） **验收** 缺少审核证据、错误环境、重跑或非指定审阅人全部拒绝，仅撤销切换、全部撤销及未知按契约处置，禁止缓存替代，采集时间不冒充批准时间。复核策略版本、审阅绑定和最新撤销记录，跨仓库读取中断禁止新动作。 字段依据 [data-model.md](data-model.md#1-记录及归属) 的 `Review.申请摘要`、`Review.运行 ID 与尝试号`、`Review.环境 ID`、`Review.审批人 ID`、`Review.决定`、`Review.证据链接`、`Review.采集时间`、`Review.撤销状态`、`Review.撤销证据引用`、`Review.schemaVersion`、`Review.创建时间`、`Review.来源标识`。
-- [ ] T026 [US2] 在 `.github/ci/prepare_deployment.py` 只用已登记版本和脱敏档案生成单次申请归档及审阅摘要。（前置 T023、T024、T025） **验收** 展示唯一归档 ID、申请摘要、审批模式、原版、目标、维护范围及恢复目标，逐项展示备份、还原、对账及探测的授权边界，缺少证据时不申请，预审全程零生产探测。专用只读身份核对脱敏基线。展示故障清单、返回条件及风险，送审前固定归档校验值与运行身份。独立归档作业先登记，预审只读核验，US2 用模拟登记结果。
-- [ ] T027 [US2] 在 `deploy/cd/environment.md` 给出固定环境 ID、仅 main 分支、指定审阅人、禁管理员绕过、首次尝试及凭据隔离的配置核对方法。（前置 T026） **验收** 测试仓库能证明 dev、同名标签及未批准作业均被拒，默认禁自批，个人模式仅在预先登记的策略生效时允许本人逐次审批。列出独立 GitHub App 安装仓库、最小权限、签发、过期、轮换和停用验证。
+- [X] T023 [P] [US2] 在 `deploy/cd/baseline.py` 实现主机基线、脱敏导出和版本与代次联合比较。（前置 T021、T022） **验收** 拒绝缺失、未结或已漂移的基线，A→B→A 后旧申请失效。 字段依据 [data-model.md](data-model.md#1-记录及归属) 的 `Baseline.环境`、`Baseline.主机别名`、`Baseline.主机公钥版本`、`Baseline.单调递增代次`、`Baseline.稳定版本`、`Baseline.配置引用`、`Baseline.数据库版本`、`Baseline.卷映射指纹`、`Baseline.最近健康证明`、`Baseline.最后操作号`、`Baseline.schemaVersion`、`Baseline.创建时间`、`Baseline.来源标识`。
+- [X] T024 [P] [US2] 在 `deploy/cd/request.py` 按模型第 5 节使用固定版本的 RFC 8785 实现生成规范化申请及审批展示摘要，校验操作范围、回退许可、维护窗口与目标清单。（前置 T021、T022） **验收** 内容相同摘要稳定，目标、配置、模式或范围改变后原摘要无效，环境、表或卷、记录范围、读写方式、用户影响、恢复措施缺一即拒绝，禁止任意路径及主机参数。三方命中独立预期向量，排除摘要自身，归档 ID 单独核验。 字段依据 [data-model.md](data-model.md#1-记录及归属) 的 `Request.requestId`、`Request.发起人`、`Request.动作`、`Request.目标环境`、`Request.预期基线及代次`、`Request.目标清单摘要`、`Request.允许恢复的版本`、`Request.配置标识`、`Request.数据操作清单`、`Request.审批模式`、`Request.审批策略版本`、`Request.故障说明引用`、`Request.允许豁免的业务检查`、`Request.维护窗口`、`Request.摘要规则版本`、`Request.维护影响`、`Request.过期时间`、`Request.申请摘要`、`Request.schemaVersion`、`Request.创建时间`、`Request.来源标识`。
+- [X] T025 [P] [US2] 在 `deploy/cd/review.py` 分别验证环境审核历史和受保护的撤销记录，区分团队与显式启用的个人模式。（前置 T021、T022） **验收** 缺少审核证据、错误环境、重跑或非指定审阅人全部拒绝，仅撤销切换、全部撤销及未知按契约处置，禁止缓存替代，采集时间不冒充批准时间。复核策略版本、审阅绑定和最新撤销记录，跨仓库读取中断禁止新动作。 字段依据 [data-model.md](data-model.md#1-记录及归属) 的 `Review.申请摘要`、`Review.运行 ID 与尝试号`、`Review.环境 ID`、`Review.审批人 ID`、`Review.决定`、`Review.证据链接`、`Review.采集时间`、`Review.撤销状态`、`Review.撤销证据引用`、`Review.schemaVersion`、`Review.创建时间`、`Review.来源标识`。
+- [X] T026 [US2] 在 `.github/ci/prepare_deployment.py` 只用已登记版本和脱敏档案生成单次申请归档及审阅摘要。（前置 T023、T024、T025） **验收** 展示唯一归档 ID、申请摘要、审批模式、原版、目标、维护范围及恢复目标，逐项展示备份、还原、对账及探测的授权边界，缺少证据时不申请，预审全程零生产探测。专用只读身份核对脱敏基线。展示故障清单、返回条件及风险，送审前固定归档校验值与运行身份。独立归档作业先登记，预审只读核验，US2 用模拟登记结果。
+- [X] T027 [US2] 在 `deploy/cd/environment.md` 给出固定环境 ID、仅 main 分支、指定审阅人、禁管理员绕过、首次尝试及凭据隔离的配置核对方法。（前置 T026） **验收** 测试仓库能证明 dev、同名标签及未批准作业均被拒，默认禁自批，个人模式仅在预先登记的策略生效时允许本人逐次审批。列出独立 GitHub App 安装仓库、最小权限、签发、过期、轮换和停用验证。
 
 ### SSH 与主机受理
 
-- [ ] T028 [P] [US2] 在 `deploy/cd/ssh_client.py` 固定带外登记的 known_hosts、严格主机身份检查、临时密钥生命周期及结构化请求传输。（前置 T027） **验收** 未知指纹立即停止，拒绝交互、转发和任意命令，异常退出也清理密钥。
-- [ ] T029 [P] [US2] 在 `deploy/cd/identity.py` 和 `deploy/cd/requirements.txt` 固定受维护的 OIDC 验证依赖，复核签发方、受众、申请摘要、令牌时效、仓库、工作流、环境与运行身份。（前置 T027） **验收** 错误声明或已失效的凭证无法受理，主机独立核对审批、归档和版本清单。独立短期只读身份分离版本及审核、撤销记录和 GHCR 权限，核对原归档 ID，受众声明不能替代批准，续期失败阻断。主机自行重算摘要并核实故障例外与绑定，不信任执行方的结论。
-- [ ] T030 [P] [US2] 在 `deploy/cd/operation.py` 建立环境独占锁、持久申请消费记录和先记意图再记结果的操作日志。（前置 T027） **验收** 同一请求只受理一次，摘要冲突拒绝，重启后未结操作先核实现场。开放意图无结果记未知，曾开放不得重置。 字段依据 [data-model.md](data-model.md#1-记录及归属) 的 `Operation.操作号`、`Operation.序号`、`Operation.当前阶段`、`Operation.原版本`、`Operation.目标版本`、`Operation.观测版本`、`Operation.归因`、`Operation.开始和截止时刻`、`Operation.写入开放状态`、`Operation.回退次数`、`Operation.下一责任人`、`Operation.schemaVersion`、`Operation.创建时间`、`Operation.来源标识`。
-- [ ] T031 [US2] 在 `deploy/cd/receiver.py` 和 `deploy/cd/host-install.md` 定义固定命令和受限本机通道，只接受限长 submit、status，部署账号不授予 Docker 组权限。（前置 T028、T029、T030） **验收** 未知字段和跨申请查询被拒，断开 SSH 后测试执行器仍持锁，受理回执不表示上线成功。原执行身份过期后拒绝查询，独立只读查证不复用 SSH 部署身份。
-- [ ] T032 [US2] 在 `.github/workflows/deploy.yml` 定义仅 main 可执行的deploy、rollback、recover 手动入口、唯一受保护作业、共享环境互斥和执行前复核，暂接隔离空操作执行器。（前置 T031） **验收** 测试环境仅首次获批的作业有短时凭据，未接入恢复能力前禁止真实切换。使用独立短期只读身份重算摘要、核验归档，取部署密钥和连接前各复核撤销记录，测试与生产环境固定分离，不接受运行参数覆盖。
-- [ ] T033 [US2] 在 `.github/ci/cd_lab/approval_flow.py` 联调审核、身份校验和主机受理，将 T02 的拒绝原因与连接次数写入脱敏报告。（前置 T032） **验收** 合法申请仅触发一次预检，拒绝、取消、替换和重放可查证，越权操作数为零。 T02-A～F 分列三方读写结果与连接计数，缺项不通过。
+- [X] T028 [P] [US2] 在 `deploy/cd/ssh_client.py` 固定带外登记的 known_hosts、严格主机身份检查、临时密钥生命周期及结构化请求传输。（前置 T027） **验收** 未知指纹立即停止，拒绝交互、转发和任意命令，异常退出也清理密钥。
+- [X] T029 [P] [US2] 在 `deploy/cd/identity.py` 和 `deploy/cd/requirements.txt` 固定受维护的 OIDC 验证依赖，复核签发方、受众、申请摘要、令牌时效、仓库、工作流、环境与运行身份。（前置 T027） **验收** 错误声明或已失效的凭证无法受理，主机独立核对审批、归档和版本清单。独立短期只读身份分离版本及审核、撤销记录和 GHCR 权限，核对原归档 ID，受众声明不能替代批准，续期失败阻断。主机自行重算摘要并核实故障例外与绑定，不信任执行方的结论。
+- [X] T030 [P] [US2] 在 `deploy/cd/operation.py` 建立环境独占锁、持久申请消费记录和先记意图再记结果的操作日志。（前置 T027） **验收** 同一请求只受理一次，摘要冲突拒绝，重启后未结操作先核实现场。开放意图无结果记未知，曾开放不得重置。 字段依据 [data-model.md](data-model.md#1-记录及归属) 的 `Operation.操作号`、`Operation.序号`、`Operation.当前阶段`、`Operation.原版本`、`Operation.目标版本`、`Operation.观测版本`、`Operation.归因`、`Operation.开始和截止时刻`、`Operation.写入开放状态`、`Operation.回退次数`、`Operation.下一责任人`、`Operation.schemaVersion`、`Operation.创建时间`、`Operation.来源标识`。
+- [X] T031 [US2] 在 `deploy/cd/receiver.py` 和 `deploy/cd/host-install.md` 定义固定命令和受限本机通道，只接受限长 submit、status，部署账号不授予 Docker 组权限。（前置 T028、T029、T030） **验收** 未知字段和跨申请查询被拒，断开 SSH 后测试执行器仍持锁，受理回执不表示上线成功。原执行身份过期后拒绝查询，独立只读查证不复用 SSH 部署身份。
+- [X] T032 [US2] 在 `.github/workflows/deploy.yml` 定义仅 main 可执行的deploy、rollback、recover 手动入口、唯一受保护作业、共享环境互斥和执行前复核，暂接隔离空操作执行器。（前置 T031） **验收** 测试环境仅首次获批的作业有短时凭据，未接入恢复能力前禁止真实切换。使用独立短期只读身份重算摘要、核验归档，取部署密钥和连接前各复核撤销记录，测试与生产环境固定分离，不接受运行参数覆盖。
+- [X] T033 [US2] 在 `.github/ci/cd_lab/approval_flow.py` 联调审核、身份校验和主机受理，将 T02 的拒绝原因与连接次数写入脱敏报告。（前置 T032） **验收** 合法申请仅触发一次预检，拒绝、取消、替换和重放可查证，越权操作数为零。 T02-A～F 分列三方读写结果与连接计数，缺项不通过。
 
 **检查点** 审批与受理可独立验证。实际替换容器须等到 US3 与 US4 联调并通过后续准入检查。
 

@@ -1,0 +1,119 @@
+name: Controlled deployment (lab no-op)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Operation type (deploy, rollback, recover)
+        required: true
+        type: choice
+        options:
+          - deploy
+          - rollback
+          - recover
+      release_id:
+        description: Registered immutable release ID (sha-<40-hex>)
+        required: true
+        type: string
+      reason:
+        description: Short non-sensitive change reason
+        required: true
+        type: string
+      window_minutes:
+        description: Maintenance window length in minutes (minimum 10)
+        required: true
+        default: '60'
+        type: string
+      incident_ref:
+        description: Audited incident reference (recover only)
+        required: false
+        default: ''
+        type: string
+
+permissions: {}
+
+# Shared concurrency across deploy, rollback and recover without cancelling in-flight runs.
+# Target environment is fixed in this workflow (cd-lab no-op in US2); production stays disabled.
+concurrency:
+  group: deploy-cd-lab
+  cancel-in-progress: false
+
+jobs:
+  preaudit:
+    if: >-
+      github.repository_id == '1142900911' &&
+      github.repository == 'Resky0/AI-assisted-code-generation-platform' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      vars.CD_DEPLOY_MODE == 'lab-noop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      ready: ${{ steps.prepare.outputs.ready }}
+      approved_run: ${{ steps.prepare.outputs.approved_run }}
+      approved_attempt: ${{ steps.prepare.outputs.approved_attempt }}
+      approved_sha: ${{ steps.prepare.outputs.approved_sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prepare redacted request archive without production access
+        id: prepare
+        env:
+          CD_DEPLOY_MODE: ${{ vars.CD_DEPLOY_MODE }}
+          DEPLOY_ACTION: ${{ inputs.action }}
+          DEPLOY_RELEASE_ID: ${{ inputs.release_id }}
+          DEPLOY_REASON: ${{ inputs.reason }}
+          DEPLOY_WINDOW_MINUTES: ${{ inputs.window_minutes }}
+          DEPLOY_INCIDENT_REF: ${{ inputs.incident_ref }}
+        run: |
+          python3 -B .github/ci/prepare_deployment.py --stage preaudit --action "$DEPLOY_ACTION"
+          {
+            echo "ready=true"
+            echo "approved_run=${GITHUB_RUN_ID}"
+            echo "approved_attempt=${GITHUB_RUN_ATTEMPT}"
+            echo "approved_sha=${GITHUB_SHA}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deploy-request-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/cd-deploy/request.json
+          if-no-files-found: error
+          retention-days: 3
+
+  execute:
+    needs: preaudit
+    if: >-
+      github.repository_id == '1142900911' &&
+      github.repository == 'Resky0/AI-assisted-code-generation-platform' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      vars.CD_DEPLOY_MODE == 'lab-noop' &&
+      needs.preaudit.outputs.ready == 'true' &&
+      needs.preaudit.outputs.approved_run == github.run_id &&
+      needs.preaudit.outputs.approved_attempt == github.run_attempt &&
+      needs.preaudit.outputs.approved_sha == github.sha
+    environment: cd-lab
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    env:
+      CD_DEPLOY_MODE: ${{ vars.CD_DEPLOY_MODE }}
+      APPROVED_RUN: ${{ needs.preaudit.outputs.approved_run }}
+      APPROVED_ATTEMPT: ${{ needs.preaudit.outputs.approved_attempt }}
+      APPROVED_SHA: ${{ needs.preaudit.outputs.approved_sha }}
+      DEPLOY_ACTION: ${{ inputs.action }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Recompute digest, verify binding and check revocation before credential use
+        run: python3 -B .github/ci/prepare_deployment.py --stage execute --action "$DEPLOY_ACTION"
