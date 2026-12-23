@@ -1,0 +1,214 @@
+name: Publish verified images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  CD_PUBLISH_ENABLED: ${{ vars.CD_PUBLISH_ENABLED }}
+
+concurrency:
+  group: publish-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    if: >-
+      github.repository_id == '1142900911' &&
+      github.repository == 'Resky0/AI-assisted-code-generation-platform' &&
+      github.ref == 'refs/heads/main' && vars.CD_PUBLISH_ENABLED == 'true'
+    environment: release-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 125
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      attestations: read
+    outputs:
+      publish: ${{ steps.resolve.outputs.publish }}
+      run: ${{ steps.resolve.outputs.run }}
+      attempt: ${{ steps.resolve.outputs.attempt }}
+      approved_run: ${{ steps.resolve.outputs.approved_run }}
+      approved_attempt: ${{ steps.resolve.outputs.approved_attempt }}
+      approved_sha: ${{ steps.resolve.outputs.approved_sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Authenticate to GHCR on this disposable runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXXXX")
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Wait for the exact push and verify any existing pair
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CD_POLICY_READ_TOKEN: ${{ secrets.CD_POLICY_READ_TOKEN }}
+        run: python3 -B .github/ci/resolve_main_ci.py
+      - name: Drop temporary registry credentials
+        if: always() && env.DOCKER_CONFIG != ''
+        run: docker logout ghcr.io
+
+  push:
+    needs: resolve
+    if: >-
+      github.repository_id == '1142900911' &&
+      github.repository == 'Resky0/AI-assisted-code-generation-platform' &&
+      github.ref == 'refs/heads/main' && vars.CD_PUBLISH_ENABLED == 'true' &&
+      needs.resolve.outputs.publish == 'true' &&
+      needs.resolve.outputs.approved_run == github.run_id &&
+      needs.resolve.outputs.approved_attempt == github.run_attempt &&
+      needs.resolve.outputs.approved_sha == github.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    outputs:
+      pair: ${{ steps.push.outputs.pair }}
+    env:
+      APPROVED_RUN: ${{ needs.resolve.outputs.approved_run }}
+      APPROVED_ATTEMPT: ${{ needs.resolve.outputs.approved_attempt }}
+      APPROVED_SHA: ${{ needs.resolve.outputs.approved_sha }}
+      TESTED_RUN: ${{ needs.resolve.outputs.run }}
+      TESTED_ATTEMPT: ${{ needs.resolve.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Authenticate to GHCR on this disposable runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXXXX")
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Push only tested archives
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/ci/publish_pair.py
+      - name: Drop temporary registry credentials
+        if: always() && env.DOCKER_CONFIG != ''
+        run: docker logout ghcr.io
+
+  attest:
+    needs: [resolve, push]
+    if: >-
+      github.repository_id == '1142900911' &&
+      github.repository == 'Resky0/AI-assisted-code-generation-platform' &&
+      github.ref == 'refs/heads/main' && vars.CD_PUBLISH_ENABLED == 'true' &&
+      needs.resolve.outputs.publish == 'true' &&
+      needs.resolve.outputs.approved_run == github.run_id &&
+      needs.resolve.outputs.approved_attempt == github.run_attempt &&
+      needs.resolve.outputs.approved_sha == github.sha && needs.push.outputs.pair != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      packages: read
+      id-token: write
+      attestations: write
+    env:
+      APPROVED_RUN: ${{ needs.resolve.outputs.approved_run }}
+      APPROVED_ATTEMPT: ${{ needs.resolve.outputs.approved_attempt }}
+      APPROVED_SHA: ${{ needs.resolve.outputs.approved_sha }}
+      TESTED_RUN: ${{ needs.resolve.outputs.run }}
+      TESTED_ATTEMPT: ${{ needs.resolve.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Authenticate to GHCR on this disposable runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXXXX")
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Recheck source, evidence and both remote images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAIR: ${{ needs.push.outputs.pair }}
+        run: python3 -B .github/ci/register_release.py --prepare
+      - name: Attest the exact release manifest
+        id: proof
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/verified-release/release.json
+          create-storage-record: false
+      - name: Include durable provenance
+        env:
+          BUNDLE: ${{ steps.proof.outputs.bundle-path }}
+        run: cp -- "$BUNDLE" "$RUNNER_TEMP/verified-release/provenance.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: proof-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/verified-release/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Drop temporary registry credentials
+        if: always() && env.DOCKER_CONFIG != ''
+        run: docker logout ghcr.io
+
+  register:
+    needs: [resolve, push, attest]
+    if: >-
+      github.repository_id == '1142900911' &&
+      github.repository == 'Resky0/AI-assisted-code-generation-platform' &&
+      github.ref == 'refs/heads/main' && vars.CD_PUBLISH_ENABLED == 'true' &&
+      needs.resolve.outputs.publish == 'true' &&
+      needs.resolve.outputs.approved_run == github.run_id &&
+      needs.resolve.outputs.approved_attempt == github.run_attempt &&
+      needs.resolve.outputs.approved_sha == github.sha && needs.push.outputs.pair != ''
+    environment: release-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: write
+      packages: read
+      attestations: read
+    env:
+      APPROVED_RUN: ${{ needs.resolve.outputs.approved_run }}
+      APPROVED_ATTEMPT: ${{ needs.resolve.outputs.approved_attempt }}
+      APPROVED_SHA: ${{ needs.resolve.outputs.approved_sha }}
+      TESTED_RUN: ${{ needs.resolve.outputs.run }}
+      TESTED_ATTEMPT: ${{ needs.resolve.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Authenticate to GHCR on this disposable runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXXXX")
+          echo "DOCKER_CONFIG=$DOCKER_CONFIG" >> "$GITHUB_ENV"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Verify provenance and register immutable pair
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAIR: ${{ needs.push.outputs.pair }}
+          CD_POLICY_READ_TOKEN: ${{ secrets.CD_POLICY_READ_TOKEN }}
+        run: python3 -B .github/ci/register_release.py --register
+      - name: Drop temporary registry credentials
+        if: always() && env.DOCKER_CONFIG != ''
+        run: docker logout ghcr.io

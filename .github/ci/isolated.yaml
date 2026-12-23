@@ -2,6 +2,15 @@
 networks:
   default:
     internal: true
+    labels:
+      ci.run: ${CI_RUN:?isolated run required}
+volumes:
+  mysql_data: &owned
+    labels:
+      ci.run: ${CI_RUN:?isolated run required}
+  redis_data: *owned
+  code_output: *owned
+  code_deploy: *owned
 services:
   frontend:
     ports: !reset []

@@ -34,3 +34,17 @@ tmp
 /src/main/resources/application-local.yml
 /src/main/resources/application-prod.yml
 /src/main/resources/application-prod-backup.yml
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+.env
+.env.local
+*.tar
+*.tar.gz

@@ -40,7 +40,9 @@ PR 必须来自同一仓库。任务分支必须包含目标 `dev` 的当前提�
 1. 等待最新 dev 提交对应的 push CI 全部通过（包括 Compose integration），核对本批次所有变更。涉及应用生成或部署时，验证预览、发布链接和封面截图。
 2. 从本仓库的 `dev` 向 `main` 新建发布 PR，标题示例为 `chore(release): 发布 Vue 构建状态改进`。列出版本范围、测试结果和回退方案。
 3. 等待最新提交的所有检查通过。若发现问题，从 dev 创建修复分支，经 PR 合入 dev，发布 PR 会重新验证。
-4. 使用 Create a merge commit 保留 dev 的提交历史。合并后保留 dev。合并到 main 后自动复测。生产部署另行执行，CI 不上传镜像、不连接服务器。
+4. 使用 Create a merge commit 保留 dev 的提交历史。合并后保留 dev。合并到 main 后自动复测。CI 将两端镜像归档到本次 Actions 运行，集成作业加载同一批原件。正式镜像发布由独立工作流控制，默认关闭，不连接生产服务器。
+
+镜像交付变更关联 [#31](https://github.com/Resky0/AI-assisted-code-generation-platform/issues/31)。按[隔离验证说明](deploy/cd/README.md)运行契约测试和 T01。部分重跑的产物不能混用，需要重新运行全部 CI 作业。
 
 ## 仓库设置
 
