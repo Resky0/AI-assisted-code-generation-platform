@@ -20,9 +20,11 @@ class WorkflowPolicy(unittest.TestCase):
     def setUp(self):
         self.ci = workflow("ci")
         self.publish = workflow("publish")
+        self.deploy = workflow("deploy")
 
     def test_write_scopes(self):
         self.assertEqual(self.publish["permissions"], {})
+        self.assertEqual(self.deploy["permissions"], {})
         expected = {
             "resolve": dict(actions="read", contents="read", packages="read", attestations="read"),
             "push": dict(actions="read", contents="read", packages="write"),
@@ -31,11 +33,45 @@ class WorkflowPolicy(unittest.TestCase):
             "register": dict(actions="read", contents="write", packages="read", attestations="read"),
         }
         self.assertEqual({k: j["permissions"] for k,j in self.publish["jobs"].items()}, expected)
+        self.assertEqual({k: j["permissions"] for k, j in self.deploy["jobs"].items()}, {
+            "preaudit": dict(actions="read", contents="read"),
+            "execute": {"actions": "read", "contents": "read", "id-token": "write"},
+        })
         self.assertEqual(self.ci["permissions"], {"contents":"read"})
         for job in self.ci["jobs"].values():
             self.assertNotIn("environment", job)
             self.assertTrue(set(job.get("permissions", {}).values()) <= {"read"})
             self.assertNotIn("secrets.", json.dumps(job))
+
+    def test_deploy_workflow_isolation(self):
+        dep = self.deploy
+        self.assertEqual(set(dep["on"]), {"workflow_dispatch"})
+        inputs = dep["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(inputs["action"]["options"], ["deploy", "rollback", "recover"])
+        for forbidden in ("environment", "host", "image", "path", "script", "secret"):
+            self.assertNotIn(forbidden, inputs)
+        self.assertEqual(str(dep["concurrency"]["cancel-in-progress"]).lower(), "false")
+        jobs = dep["jobs"]
+        self.assertIsNone(jobs["preaudit"].get("environment"))
+        self.assertEqual(jobs["execute"].get("environment"), "cd-lab")
+        for job in jobs.values():
+            self.assertNotEqual(job.get("environment"), "production")
+        self.assertNotIn("production", dep["concurrency"]["group"])
+        self.assertEqual(jobs["execute"]["needs"], "preaudit")
+        for name, job in jobs.items():
+            gate = job["if"]
+            self.assertNotIn("||", gate)
+            for check in (f"github.repository_id == '{RID}'", f"github.repository == '{REPO}'",
+                          "github.ref == 'refs/heads/main'", "github.run_attempt == '1'",
+                          "vars.CD_DEPLOY_MODE == 'lab-noop'"):
+                self.assertIn(check, gate)
+            if name == "execute":
+                self.assertIn("needs.preaudit.outputs.ready == 'true'", gate)
+                for output, context in (("run", "run_id"), ("attempt", "run_attempt"), ("sha", "sha")):
+                    binding = "needs.preaudit.outputs.approved_" + output
+                    self.assertIn(binding + " == github." + context, gate)
+                    self.assertIn(binding, job["env"]["APPROVED_" + output.upper()])
+        self.assertNotIn("secrets.", json.dumps(jobs["preaudit"]))
 
     def test_authorization(self):
         pub = self.publish
@@ -78,7 +114,7 @@ class WorkflowPolicy(unittest.TestCase):
         names += [images["name"].replace("$"+"{{ matrix.service }}", item["service"])
                   for item in images["strategy"]["matrix"]["include"]]
         self.assertCountEqual(names, CHECKS)
-        for workflow_data in (self.ci, self.publish):
+        for workflow_data in (self.ci, self.publish, self.deploy):
             for job in workflow_data["jobs"].values():
                 self.assertEqual(job["runs-on"], "ubuntu-latest")
                 for step in job["steps"]:

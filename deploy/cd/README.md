@@ -38,6 +38,12 @@ Java 21、Maven 3.9.4、Node 26.7.0、npm 11.19.0、Docker Desktop Engine 29.7.2
 - 2026-12-22 在隔离仓库完成一次真实成对交付和一次同提交补发。首次发布后按摘要回拉成功，补发未重复写入。
   [验收记录](acceptance.md)列出运行编号、版本、摘要及未覆盖场景。原仓库发布与生产部署均未启用。
 
+### US2 审批与受限受理验证记录（T021～T033）
+
+- 离线契约测试共 75 项通过（含 `test_cd_approval.py` 23 项与 `test_cd_workflows.py` 4 项），覆盖 `ci.yml`、`publish.yml` 和 `deploy.yml`。
+- `cd_drill.py` 隔离运行 T01（`{'count': 3, 'builds': 6, 'blocked': 15}`）与 T02（`{'count': 21, 'blocked': 27}`）均退出 0，T02-A～F 三方读写与连接计数全量核验通过，未批准与断权时部署凭据读取和 SSH 连接次数均为 0。
+- `deploy.yml` 仅暴露 `cd-lab` 隔离空操作执行器（需 `CD_DEPLOY_MODE=lab-noop`），在 US3/US4 完成前禁止真实容器切换。真实 GitHub Environments、独立 GitHub App 与测试主机验收仍待授权。
+
 ## 验证镜像交付
 
 从干净检出根目录运行。离线测试不需要 Docker 或 GitHub 令牌。工作流测试使用 yq v4 或 PyYAML。CI 还会下载并核验固定版本的 actionlint 1.7.12。
@@ -47,14 +53,18 @@ python3 -B .github/ci/test_cd_foundation.py
 python3 -B .github/ci/test_cd_release.py
 python3 -B .github/ci/test_cd_review.py
 python3 -B .github/ci/test_cd_delivery.py
+python3 -B .github/ci/test_cd_approval.py
 python3 -B .github/ci/test_cd_workflows.py
 python3 -B .github/ci/cd_drill.py prepare --profile isolated
 python3 -B .github/ci/cd_drill.py run --profile isolated --case T01
 python3 -B .github/ci/cd_drill.py report --profile isolated --case T01
+python3 -B .github/ci/cd_drill.py run --profile isolated --case T02
+python3 -B .github/ci/cd_drill.py report --profile isolated --case T02
 ```
 
 T01 在内存中模拟 Actions、镜像仓库与版本目录，复用正式校验逻辑。预期模拟构建 6 次、登记 3 对、阻断 15 个负例。
-脱敏报告保存在 `target/cd-lab/<演练号>/T01.json`。重新执行先 prepare。缺少 T02～T08 时全量报告应退出 2。
+T02 在隔离临时目录中联调申请规范化（`jcs-v1`）、基线代次、环境审批与撤销、带外 `known_hosts` SSH 传输、OIDC 与分离只读身份、环境独占锁及受限受理入口，覆盖 T02-A～F（预期 21 项场景、27 个阻断、零越权）。环境配置与主机安装核对见 [environment.md](environment.md) 与 [host-install.md](host-install.md)。
+脱敏报告保存在 `target/cd-lab/<演练号>/T01.json` 与 `T02.json`。重新执行先 prepare。缺少 T03～T08 时全量报告应退出 2。
 
 在一次性本地引擎上，`python3 -B .github/ci/compose_check.py` 走本地构建路径。
 CI 专用的 `--original` 从同次运行按 ID 下载两份归档，核验 ZIP 摘要、文件白名单、tar 摘要、平台、来源及镜像 ID。

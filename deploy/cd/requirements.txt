@@ -1,0 +1,5 @@
+# Host-side OIDC verification dependencies (T029).
+# Installed only on the dedicated host executor service (never required for local app dev).
+# Verify package hashes against the approved mirror before enabling production deployment.
+PyJWT==2.10.1
+cryptography==44.0.1

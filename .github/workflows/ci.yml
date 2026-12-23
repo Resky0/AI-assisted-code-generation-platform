@@ -44,9 +44,12 @@ jobs:
           python3 -B .github/ci/test_cd_release.py
           python3 -B .github/ci/test_cd_review.py
           python3 -B .github/ci/test_cd_delivery.py
+          python3 -B .github/ci/test_cd_approval.py
           python3 -B .github/ci/cd_drill.py prepare --profile isolated
           python3 -B .github/ci/cd_drill.py run --profile isolated --case T01
           python3 -B .github/ci/cd_drill.py report --profile isolated --case T01
+          python3 -B .github/ci/cd_drill.py run --profile isolated --case T02
+          python3 -B .github/ci/cd_drill.py report --profile isolated --case T02
       - name: Verify offline migration audit
         run: python3 -B deploy/test_check_apps.py
       - name: Verify branch ancestry and dev integration
