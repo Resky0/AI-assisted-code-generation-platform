@@ -20,6 +20,7 @@ import java.net.http.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
@@ -45,6 +46,26 @@ public class ContainerSmoke {
         if (!ok) throw new AssertionError(check);
     }
 
+    // Nginx starts before the fixture and may still cache an unresolved backend.
+    static void awaitProxy() throws Exception {
+        try (var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
+            var request = HttpRequest.newBuilder(URI.create("http://frontend/api/health/"))
+                    .timeout(Duration.ofSeconds(3)).GET().build();
+            long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
+            while (System.nanoTime() < deadline) {
+                try {
+                    var response = client.send(request, HttpResponse.BodyHandlers.discarding());
+                    if (response.statusCode() == 200) return;
+                    require(Set.of(502, 503, 504).contains(response.statusCode()), "proxy health");
+                } catch (ConnectException | HttpTimeoutException transientFailure) {
+                    // Only retry the read-only readiness probe.
+                }
+                Thread.sleep(500);
+            }
+            throw new AssertionError("proxy readiness timeout");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         require("mock".equals(System.getenv("AI_API_KEY")) && "mock".equals(System.getenv("COS_SECRET_ID"))
                 && "http://unreachable.invalid".equals(System.getenv("PUBLIC_ORIGIN"))
@@ -67,7 +88,8 @@ public class ContainerSmoke {
             }
         });
         provider.start();
-        try (var context = SpringApplication.run(YuAiCodeMotherApplication.class, "--server.port=0")) {
+        try (var context = SpringApplication.run(YuAiCodeMotherApplication.class, "--server.port=8123")) {
+            awaitProxy();
             Path file = Files.createTempFile("mock-models", ".json");
             var mapper = context.getBean(ObjectMapper.class);
             var candidate = new FreeModels.Model("mock", 1, true, true, Instant.now().plusSeconds(300),
@@ -112,9 +134,14 @@ public class ContainerSmoke {
                     Thread.sleep(100);
                     task = tasks.latest(id, user);
                 }
-                require("COMPLETED".equals(task.phase()), type + " " + task.phase() + " " + task.reason());
+                require("COMPLETED".equals(task.phase()), "generation did not complete");
                 for (int i = 0; i < 50 && !"READY".equals(apps.getById(id).getGenerationStatus()); i++) Thread.sleep(100);
                 require("READY".equals(apps.getById(id).getGenerationStatus()), "not ready");
+                String entry = type.equals("vue_project") ? "/dist/index.html" : "/index.html";
+                var preview = URI.create("http://frontend/api/static/" + type + "_" + id + entry);
+                try (InputStream data = preview.toURL().openStream()) {
+                    require(new String(data.readAllBytes(), StandardCharsets.UTF_8).contains("P0_SMOKE_CONTENT"), "preview");
+                }
                 String link = apps.deployApp(id, user);
                 require(link.startsWith("http://unreachable.invalid/dist/"), "public link");
                 String path = URI.create(link).getPath();
@@ -122,7 +149,8 @@ public class ContainerSmoke {
                 try (InputStream data = URI.create(internal).toURL().openStream()) {
                     require(new String(data.readAllBytes(), StandardCharsets.UTF_8).contains("P0_SMOKE_CONTENT"), "page");
                 }
-                for (int i = 0; i < 200 && apps.getById(id).getCover() == null; i++) Thread.sleep(100);
+                // Browser navigation and script readiness alone can consume 30 + 10 seconds.
+                for (int i = 0; i < 600 && apps.getById(id).getCover() == null; i++) Thread.sleep(100);
                 String cover = apps.getById(id).getCover();
                 require(cover != null && cover.startsWith("https://mock.invalid/"), "cover not persisted");
                 System.out.println("PASS generation, publish and cover writeback " + type);
